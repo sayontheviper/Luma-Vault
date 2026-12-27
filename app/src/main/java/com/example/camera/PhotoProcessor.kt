@@ -27,6 +27,7 @@ import com.example.model.BokehStyle
 import com.example.model.CameraFilter
 import com.example.model.CameraMode
 import com.example.model.CapturedPhoto
+import com.example.model.ColorPalette
 import com.example.model.FilterCatalog
 import com.example.model.HardwareLens
 import com.example.model.PhotoProcessingProfile
@@ -76,6 +77,7 @@ class PhotoProcessor(private val context: Context) {
         val focusPointY: Float,
         val filter: CameraFilter,
         val filterIntensity: Float,
+        val palette: ColorPalette,
         val activeLens: HardwareLens?,
         val addWatermark: Boolean,
         val viewportRatio: Float, // screen width/height for FULL ratio mode
@@ -139,6 +141,7 @@ class PhotoProcessor(private val context: Context) {
                 profile = request.processingProfile,
                 filter = request.filter,
                 intensity = request.filterIntensity,
+                palette = request.palette,
             )
             if (filtered !== working) working.recycle()
             working = filtered
@@ -517,6 +520,7 @@ class PhotoProcessor(private val context: Context) {
         profile: PhotoProcessingProfile,
         filter: CameraFilter,
         intensity: Float,
+        palette: ColorPalette,
     ): Bitmap {
         val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -580,8 +584,9 @@ class PhotoProcessor(private val context: Context) {
         canvas.drawBitmap(source, 0f, 0f, paint)
 
         // Preset colour/tone table, vignette and grain, blended by user intensity
-        if (filter.id != FilterCatalog.DEFAULT_FILTER.id && intensity > 0.01f) {
-            PresetLuts.applyTo(context, out, filter, intensity)
+        val hasFilter = filter.id != FilterCatalog.DEFAULT_FILTER.id && intensity > 0.01f
+        if (hasFilter || !palette.isNeutral) {
+            PresetLuts.applyTo(context, out, filter, intensity, palette)
         }
 
         return out

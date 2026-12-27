@@ -190,6 +190,7 @@ data class CameraUiState(
     val selectedCategory: FilterCategory = FilterCategory.CAMERA,
     val selectedFilter: CameraFilter = FilterCatalog.DEFAULT_FILTER,
     val filterIntensity: Float = 1f,
+    val palette: ColorPalette = ColorPalette(),
     val portraitConfig: PortraitConfig = PortraitConfig(),
     val focusPointX: Float = 0.5f, // normalized 0..1
     val focusPointY: Float = 0.44f, // normalized 0..1

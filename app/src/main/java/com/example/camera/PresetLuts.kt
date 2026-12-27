@@ -10,6 +10,8 @@ import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import com.example.model.CameraFilter
+import com.example.model.ColorPalette
+import com.example.model.FilterCatalog
 
 /** Loads preset lookup tables from assets and applies them to photos and the live preview. */
 object PresetLuts {
@@ -17,14 +19,21 @@ object PresetLuts {
     fun load(context: Context, filter: CameraFilter): ByteArray =
         context.assets.open("luts/${filter.id}.lut").use { it.readBytes() }
 
-    /** Renders [filter] into the mutable [bitmap] in place, using all CPU cores. */
-    fun applyTo(context: Context, bitmap: Bitmap, filter: CameraFilter, intensity: Float) {
+    /** The filter's table at [intensity] with the user's palette applied on top. */
+    fun table(context: Context, filter: CameraFilter, intensity: Float, palette: ColorPalette): ByteArray {
+        val preset = if (filter.id == FilterCatalog.DEFAULT_FILTER.id) null else load(context, filter)
+        return palette.bake(preset, intensity, LutEngine.SIZE)
+    }
+
+    /** Renders filter and palette into the mutable [bitmap] in place, using all CPU cores. */
+    fun applyTo(context: Context, bitmap: Bitmap, filter: CameraFilter, intensity: Float, palette: ColorPalette) {
         val width = bitmap.width
         val height = bitmap.height
         val engine = LutEngine(
-            load(context, filter), width, height, intensity,
+            table(context, filter, intensity, palette), width, height, intensity,
             filter.grainAmount, filter.grainSize,
             filter.vignetteAmount, filter.vignetteMidpoint, filter.vignetteFeather,
+            tableMix = 1f,
         )
         val workers = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val stripRows = 64

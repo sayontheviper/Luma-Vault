@@ -18,6 +18,7 @@ class LutEngine(
     vignetteAmount: Float,
     vignetteMidpoint: Float,
     vignetteFeather: Float,
+    tableMix: Float = intensity,
 ) {
     init {
         require(lut.size == SIZE * SIZE * SIZE * 3) { "Unexpected LUT size ${lut.size}" }
@@ -25,6 +26,7 @@ class LutEngine(
 
     private val mix = intensity.coerceIn(0f, 1f)
     private val grain = grainAmount * mix * 36f
+    private val colorMix = tableMix.coerceIn(0f, 1f)
     private val grainCell = (maxOf(width, height) / 2400f * (1f + grainSize * 2f)).coerceAtLeast(1f)
     private val vignette = vignetteAmount * mix * 0.8f
     private val vigStart = (vignetteMidpoint * 1.1f - vignetteFeather * 0.35f).coerceIn(0f, 0.95f)
@@ -53,9 +55,9 @@ class LutEngine(
                 val tb = bf - b0
                 val base = ((b0 * SIZE + g0) * SIZE + r0) * 3
 
-                var outR = r + (sample(base, tr, tg, tb) - r) * mix
-                var outG = g + (sample(base + 1, tr, tg, tb) - g) * mix
-                var outB = b + (sample(base + 2, tr, tg, tb) - b) * mix
+                var outR = r + (sample(base, tr, tg, tb) - r) * colorMix
+                var outG = g + (sample(base + 1, tr, tg, tb) - g) * colorMix
+                var outB = b + (sample(base + 2, tr, tg, tb) - b) * colorMix
 
                 if (vignette != 0f) {
                     val dx = (x - halfW) / halfW

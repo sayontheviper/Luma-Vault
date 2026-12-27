@@ -121,20 +121,23 @@ fun CameraScreen(
         viewModel.closePanels()
     }
 
-    val hasActiveFilter = uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id &&
+    val palette = uiState.palette
+    val hasFilter = uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id &&
         uiState.filterIntensity > 0.01f
+    val hasActiveFilter = hasFilter || !palette.isNeutral
 
-    // Real-time preview effect: full lookup table on Android 13+, approximate matrix on 12
-    val lutTable = remember(uiState.selectedFilter) {
-        if (uiState.selectedFilter.id == FilterCatalog.DEFAULT_FILTER.id) null
-        else runCatching { PresetLuts.load(context, uiState.selectedFilter) }.getOrNull()
-    }
-    val previewEffect = remember(lutTable, uiState.filterIntensity) {
+    // Real-time preview: full lookup table on Android 13+, approximate matrix on 12
+    val previewEffect = remember(uiState.selectedFilter, uiState.filterIntensity, palette) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !hasActiveFilter) {
             null
         } else {
-            val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lutTable != null) {
-                runCatching { PresetLuts.previewEffect(lutTable, uiState.filterIntensity) }.getOrNull()
+            val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching {
+                    PresetLuts.previewEffect(
+                        PresetLuts.table(context, uiState.selectedFilter, uiState.filterIntensity, palette),
+                        1f,
+                    )
+                }.getOrNull()
             } else {
                 null
             }
@@ -189,7 +192,7 @@ fun CameraScreen(
         )
 
         // Subtle color-wash preview fallback for API 24-30 where RenderEffect isn't supported
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && hasActiveFilter) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && hasFilter) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -336,6 +339,8 @@ fun CameraScreen(
                         onSelectCategory = viewModel::selectFilterCategory,
                         onSelectFilter = viewModel::selectFilter,
                         onIntensityChange = viewModel::setFilterIntensity,
+                        palette = uiState.palette,
+                        onPaletteChange = viewModel::setPalette,
                         onClose = viewModel::closePanels,
                     )
                 }

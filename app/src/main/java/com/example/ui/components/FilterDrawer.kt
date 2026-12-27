@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import com.example.model.ColorPalette
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,8 +77,11 @@ fun FilterDrawer(
     onSelectFilter: (CameraFilter) -> Unit,
     onIntensityChange: (Float) -> Unit,
     onClose: () -> Unit,
+    palette: ColorPalette,
+    onPaletteChange: (ColorPalette) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showPalette by remember { mutableStateOf(false) }
     val categoryFilters = FilterCatalog.filtersFor(selectedCategory)
 
     Column(
@@ -96,8 +104,18 @@ fun FilterDrawer(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                TextButton(
+                    onClick = { showPalette = !showPalette },
+                    modifier = Modifier.testTag("palette_toggle"),
+                ) {
+                    Text(
+                        text = if (showPalette) "◀ Filters" else "🎨 Palette",
+                        color = LumaGoldBright,
+                        maxLines = 1,
+                    )
+                }
                 FilterCategory.entries.forEach { cat ->
-                    val isSelected = cat == selectedCategory
+                    val isSelected = !showPalette && cat == selectedCategory
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -111,7 +129,10 @@ fun FilterDrawer(
                             )
                             .clickable(
                                 role = Role.Tab,
-                                onClick = { onSelectCategory(cat) },
+                                onClick = {
+                                    showPalette = false
+                                    onSelectCategory(cat)
+                                },
                                 indication = ripple(color = LumaGoldBright),
                                 interactionSource = null,
                             )
@@ -148,57 +169,61 @@ fun FilterDrawer(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Optical Filmstrip Swatches
-        val listState = remember(selectedCategory) { LazyListState() }
-        LazyRow(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(categoryFilters, key = { it.id }) { filter ->
-                val isSelected = filter.id == selectedFilter.id
-                FilterSwatchCard(
-                    filter = filter,
-                    isSelected = isSelected,
-                    onClick = { onSelectFilter(filter) },
-                )
-            }
-        }
-
-        // Intensity Slider (hidden only for unmodified Standard)
-        if (selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (showPalette) {
+            PalettePanel(palette = palette, onChange = onPaletteChange)
+        } else {
+            // Optical Filmstrip Swatches
+            val listState = remember(selectedCategory) { LazyListState() }
+            LazyRow(
+                state = listState,
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = "INTENSITY",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SilverText,
-                )
-                Slider(
-                    value = intensity,
-                    onValueChange = onIntensityChange,
-                    valueRange = 0f..1f,
+                items(categoryFilters, key = { it.id }) { filter ->
+                    val isSelected = filter.id == selectedFilter.id
+                    FilterSwatchCard(
+                        filter = filter,
+                        isSelected = isSelected,
+                        onClick = { onSelectFilter(filter) },
+                    )
+                }
+            }
+
+            // Intensity Slider (hidden only for unmodified Standard)
+            if (selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .testTag("filter_intensity_slider"),
-                    colors = SliderDefaults.colors(
-                        thumbColor = LumaGoldBright,
-                        activeTrackColor = LumaGold,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-                    ),
-                )
-                Text(
-                    text = "${(intensity * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LumaGoldBright,
-                    modifier = Modifier.width(40.dp),
-                )
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "INTENSITY",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SilverText,
+                    )
+                    Slider(
+                        value = intensity,
+                        onValueChange = onIntensityChange,
+                        valueRange = 0f..1f,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("filter_intensity_slider"),
+                        colors = SliderDefaults.colors(
+                            thumbColor = LumaGoldBright,
+                            activeTrackColor = LumaGold,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                        ),
+                    )
+                    Text(
+                        text = "${(intensity * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LumaGoldBright,
+                        modifier = Modifier.width(40.dp),
+                    )
+                }
             }
         }
     }

@@ -388,6 +388,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(selectedFilter = filter) }
     }
 
+    fun setPalette(palette: com.example.model.ColorPalette) {
+        _uiState.update { it.copy(palette = palette) }
+    }
+
     fun setFilterIntensity(intensity: Float) {
         _uiState.update { it.copy(filterIntensity = intensity.coerceIn(0f, 1f)) }
     }
@@ -484,6 +488,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         focusPointY = state.focusPointY,
                         filter = state.selectedFilter,
                         filterIntensity = state.filterIntensity,
+                        palette = state.palette,
                         activeLens = state.activeLens,
                         addWatermark = state.addWatermark,
                         viewportRatio = viewportRatio,
