@@ -17,3 +17,6 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+
+# Fetched by the build
+app/src/main/assets/models/

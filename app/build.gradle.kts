@@ -18,6 +18,8 @@ android {
     targetSdk = 37
     versionCode = 1
     versionName = "1.0"
+    // Phones only: keeps the native libraries from being packed for emulator CPUs as well
+    ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -63,6 +65,7 @@ android {
     compose = true
     buildConfig = true
   }
+  androidResources { noCompress += "onnx" }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
@@ -110,6 +113,7 @@ dependencies {
   implementation(libs.mlkit.segmentation.selfie)
   implementation(libs.mlkit.face.detection)
   implementation(libs.androidx.heifwriter)
+  implementation(libs.onnxruntime.android)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

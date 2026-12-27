@@ -28,31 +28,52 @@ object PortraitMath {
         return out
     }
 
-    /** Guided filter: snaps the soft ML mask onto real luminance edges (hair, shoulders). */
-    fun refineMask(pixels: IntArray, mask: FloatArray, w: Int, h: Int, r: Int = 8, eps: Float = 0.001f): FloatArray {
+    fun luminance(c: Int): Float =
+        (0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)) / 255f
+
+    /**
+     * Guided-filter coefficients: refined mask = a * luminance + b. Applying them to the
+     * full-size photo's own luminance puts the edge on real hair and shoulder pixels.
+     */
+    fun edgeCoefficients(
+        pixels: IntArray, mask: FloatArray, w: Int, h: Int, r: Int, eps: Float,
+    ): Pair<FloatArray, FloatArray> {
         val n = w * h
-        val lum = FloatArray(n) {
-            val c = pixels[it]
-            (0.299f * ((c shr 16) and 255) + 0.587f * ((c shr 8) and 255) + 0.114f * (c and 255)) / 255f
-        }
+        val lum = FloatArray(n) { luminance(pixels[it]) }
         val mI = boxMean(lum, w, h, r)
         val mP = boxMean(mask, w, h, r)
         val mIP = boxMean(FloatArray(n) { lum[it] * mask[it] }, w, h, r)
         val mII = boxMean(FloatArray(n) { lum[it] * lum[it] }, w, h, r)
         val a = FloatArray(n) { (mIP[it] - mI[it] * mP[it]) / (mII[it] - mI[it] * mI[it] + eps) }
         val b = FloatArray(n) { mP[it] - a[it] * mI[it] }
-        val mA = boxMean(a, w, h, r)
-        val mB = boxMean(b, w, h, r)
-        return FloatArray(n) { (mA[it] * lum[it] + mB[it]).coerceIn(0f, 1f) }
+        return boxMean(a, w, h, r) to boxMean(b, w, h, r)
+    }
+
+    fun resample(src: FloatArray, w: Int, h: Int, outW: Int, outH: Int): FloatArray {
+        val out = FloatArray(outW * outH)
+        for (y in 0 until outH) {
+            val fy = ((y + 0.5f) * h / outH - 0.5f).coerceIn(0f, h - 1f)
+            val y0 = fy.toInt()
+            val y1 = minOf(y0 + 1, h - 1)
+            for (x in 0 until outW) {
+                val fx = ((x + 0.5f) * w / outW - 0.5f).coerceIn(0f, w - 1f)
+                val x0 = fx.toInt()
+                val x1 = minOf(x0 + 1, w - 1)
+                out[y * outW + x] = lerp(
+                    lerp(src[y0 * w + x0], src[y0 * w + x1], fx - x0),
+                    lerp(src[y1 * w + x0], src[y1 * w + x1], fx - x0),
+                    fy - y0,
+                )
+            }
+        }
+        return out
     }
 
     /** Turns confidence into alpha; larger [feather] gives a softer subject edge. */
-    fun shapeAlpha(mask: FloatArray, feather: Float): FloatArray {
-        val half = 0.08f + 0.3f * feather.coerceIn(0f, 1f)
-        return FloatArray(mask.size) {
-            val t = ((mask[it] - (0.5f - half)) / (2f * half)).coerceIn(0f, 1f)
-            t * t * (3f - 2f * t)
-        }
+    fun shape(value: Float, feather: Float): Float {
+        val half = 0.05f + 0.25f * feather.coerceIn(0f, 1f)
+        val t = ((value - (0.5f - half)) / (2f * half)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     /**
@@ -79,36 +100,14 @@ object PortraitMath {
         }
     }
 
-    /** Follows movement at once and only averages out small flicker, so edges do not trail. */
-    fun stabilize(mask: FloatArray, previous: FloatArray?) {
-        if (previous == null || previous.size != mask.size) return
-        for (i in mask.indices) {
-            if (kotlin.math.abs(mask[i] - previous[i]) < 0.2f) mask[i] = (mask[i] + previous[i]) * 0.5f
-        }
-    }
-
     /**
-     * Preview overlay: blurred background with a clear hole over the subject. The colour is
-     * blurred at half size (it is soft anyway) while the edge stays at full mask resolution.
+     * Blends rows [top, top+rows) of the sharp photo over the blurred background. The edge is
+     * worked out per full-size pixel from the guided-filter coefficients.
      */
-    fun previewOverlay(pixels: IntArray, mask: FloatArray, w: Int, h: Int, feather: Float, radius: Int): IntArray {
-        val alpha = shapeAlpha(mask, feather)
-        val hw = w / 2
-        val hh = h / 2
-        val halfPixels = IntArray(hw * hh) { pixels[(it / hw) * 2 * w + (it % hw) * 2] }
-        val halfAlpha = FloatArray(hw * hh) { alpha[(it / hw) * 2 * w + (it % hw) * 2] }
-        val blurred = blurBackground(halfPixels, halfAlpha, hw, hh, maxOf(1, radius / 2), passes = 2)
-        return IntArray(w * h) {
-            val a = ((1f - alpha[it]) * 255f).toInt()
-            val color = blurred[minOf(it / w / 2, hh - 1) * hw + minOf(it % w / 2, hw - 1)]
-            (color and 0x00FFFFFF) or (a shl 24)
-        }
-    }
-
-    /** Blends rows [top, top+rows) of the sharp photo over the low-res blurred background. */
     fun composite(
         strip: IntArray, width: Int, height: Int, top: Int, rows: Int,
-        bg: IntArray, alpha: FloatArray, sw: Int, sh: Int,
+        bg: IntArray, bw: Int, bh: Int,
+        coefA: FloatArray, coefB: FloatArray, sw: Int, sh: Int, feather: Float,
     ) {
         var i = 0
         for (y in top until top + rows) {
@@ -116,24 +115,36 @@ object PortraitMath {
             val y0 = fy.toInt()
             val y1 = minOf(y0 + 1, sh - 1)
             val ty = fy - y0
+            val gy = ((y + 0.5f) * bh / height - 0.5f).coerceIn(0f, bh - 1f)
+            val v0 = gy.toInt()
+            val v1 = minOf(v0 + 1, bh - 1)
+            val tv = gy - v0
             for (x in 0 until width) {
                 val fx = ((x + 0.5f) * sw / width - 0.5f).coerceIn(0f, sw - 1f)
                 val x0 = fx.toInt()
                 val x1 = minOf(x0 + 1, sw - 1)
                 val tx = fx - x0
-                val a = lerp(
-                    lerp(alpha[y0 * sw + x0], alpha[y0 * sw + x1], tx),
-                    lerp(alpha[y1 * sw + x0], alpha[y1 * sw + x1], tx),
-                    ty,
+                val src = strip[i]
+                val ca = lerp(
+                    lerp(coefA[y0 * sw + x0], coefA[y0 * sw + x1], tx),
+                    lerp(coefA[y1 * sw + x0], coefA[y1 * sw + x1], tx), ty,
                 )
+                val cb = lerp(
+                    lerp(coefB[y0 * sw + x0], coefB[y0 * sw + x1], tx),
+                    lerp(coefB[y1 * sw + x0], coefB[y1 * sw + x1], tx), ty,
+                )
+                val a = shape(ca * luminance(src) + cb, feather)
                 if (a < 0.999f) {
-                    val src = strip[i]
+                    val gx = ((x + 0.5f) * bw / width - 0.5f).coerceIn(0f, bw - 1f)
+                    val u0 = gx.toInt()
+                    val u1 = minOf(u0 + 1, bw - 1)
+                    val tu = gx - u0
                     var out = 0xFF shl 24
-                    for (shift in intArrayOf(16, 8, 0)) {
+                    for (shift in 16 downTo 0 step 8) {
                         val b = lerp(
-                            lerp(ch(bg[y0 * sw + x0], shift), ch(bg[y0 * sw + x1], shift), tx),
-                            lerp(ch(bg[y1 * sw + x0], shift), ch(bg[y1 * sw + x1], shift), tx),
-                            ty,
+                            lerp(ch(bg[v0 * bw + u0], shift), ch(bg[v0 * bw + u1], shift), tu),
+                            lerp(ch(bg[v1 * bw + u0], shift), ch(bg[v1 * bw + u1], shift), tu),
+                            tv,
                         )
                         out = out or ((lerp(b, ch(src, shift), a) + 0.5f).toInt() shl shift)
                     }

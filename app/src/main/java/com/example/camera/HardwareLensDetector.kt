@@ -125,7 +125,10 @@ object HardwareLensDetector {
                 mainEquiv35 = mainEquiv35,
                 isLogical = isLogical,
                 overrideZoomRatio = if (isLogical && zoomRange != null && zoomRange.lower <= 1f) 1f else null,
-            )
+            ).let { lens ->
+                // A second standalone camera (not the first of its side) is already zoomed by its glass
+                if (!isLogical && logicalId != cameras.first().first) lens.copy(opticalBase = lens.zoomRatio) else lens
+            }
             val mainKey = "${mainLens.isFrontFacing}_${mainLens.displayLabel}"
             if (seenKeys.add(mainKey)) {
                 result.add(mainLens)

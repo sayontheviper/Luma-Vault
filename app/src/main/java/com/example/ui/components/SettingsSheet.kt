@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.material3.OutlinedButton
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -258,8 +261,17 @@ fun SettingsSheet(
                 testTag = "settings_watermark_switch",
                 onCheckedChange = onSetWatermark,
             )
+            val watermarkPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                uri?.let(onPickWatermarkImage)
+            }
+            OutlinedButton(
+                onClick = { watermarkPicker.launch("image/*") },
+                modifier = Modifier.fillMaxWidth().testTag("watermark_upload_image"),
+            ) {
+                Text("Upload image as watermark", color = LumaGoldBright)
+            }
             if (uiState.addWatermark) {
-                WatermarkOptions(uiState.watermark, onChangeWatermark, onPickWatermarkImage)
+                WatermarkOptions(uiState.watermark, onChangeWatermark)
             }
             // Only offered when this phone can encode HEIC
             if (HeifEncoder.isSupported) {
@@ -294,6 +306,13 @@ fun SettingsSheet(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (uiState.captureMegapixels > 0f) {
+                    Text(
+                        text = "Current lens sends this app ${String.format(Locale.US, "%.1f", uiState.captureMegapixels)}MP photos",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LumaGoldBright,
+                    )
+                }
                 val allLenses = uiState.rearLenses + uiState.frontLenses
                 if (allLenses.isEmpty()) {
                     Text(
@@ -314,7 +333,7 @@ fun SettingsSheet(
                                 color = IvoryWhite,
                             )
                             val badge = if (lens.supportsHighRes50Mp) {
-                                "${lens.sensorMegapixels.toInt()}MP → 25MP SS"
+                                "${lens.sensorMegapixels.toInt()}MP sensor"
                             } else {
                                 "${String.format(Locale.US, "%.0f", lens.sensorMegapixels)}MP f/${String.format(Locale.US, "%.1f", lens.apertureFStop)}"
                             }

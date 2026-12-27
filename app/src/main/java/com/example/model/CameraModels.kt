@@ -115,6 +115,8 @@ data class HardwareLens(
     val supportsHighRes50Mp: Boolean,
     val isLogicalCamera: Boolean,
     val hasHardwareFlash: Boolean,
+    /** Zoom ratio the camera's own glass already gives, for lenses listed as separate cameras. */
+    val opticalBase: Float = 1f,
 )
 
 data class CapturedPhoto(
@@ -151,6 +153,7 @@ data class CameraUiState(
     val gridStyle: GridOverlayStyle = GridOverlayStyle.THIRDS,
     val guideOrientation: Int = 0, // 0..3 quadrant rotation/flip for Spiral & Triangle guides
     val showHorizonLevel: Boolean = true,
+    val captureMegapixels: Float = 0f,
     val addWatermark: Boolean = false,
     val watermark: WatermarkConfig = WatermarkConfig(),
     val saveHeic: Boolean = false,

@@ -94,6 +94,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     currentZoomRatio = defaultRear?.zoomRatio ?: 1f,
                 )
             }
+            // The viewfinder may have bound before the lenses and settings were known
+            rebindCurrentCamera()
 
             // 3. Load recent photos saved inside DCIM/LumaVault
             refreshGallery()
@@ -165,7 +167,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         maxZoomRatio = telemetry.maxZoomRatio,
                         exposureRangeMin = telemetry.exposureMin,
                         exposureRangeMax = telemetry.exposureMax,
+                        captureMegapixels = telemetry.captureMegapixels,
                     )
+                }
+                if (telemetry.physicalLensRefused) {
+                    showStatus("This phone won't open that lens to apps · using zoom")
                 }
             } catch (e: Exception) {
                 showStatus("Camera unavailable: ${e.localizedMessage ?: "error"}")
@@ -213,6 +219,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         val needsFullRebind = current == null ||
             current.id != lens.id ||
             current.isFrontFacing != lens.isFrontFacing ||
+            current.physicalCameraId != lens.physicalCameraId ||
+            current.opticalBase != lens.opticalBase ||
             current.supportsHighRes50Mp != lens.supportsHighRes50Mp
 
         if (needsFullRebind) {
@@ -324,7 +332,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 com.example.camera.Watermark.importImage(appContext, uri)
             }
             if (ok) {
-                setWatermark(_uiState.value.watermark.copy(imageStamp = System.currentTimeMillis()))
+                setAddWatermark(true)
+                setWatermark(
+                    _uiState.value.watermark.copy(
+                        style = com.example.model.WatermarkStyle.IMAGE,
+                        imageStamp = System.currentTimeMillis(),
+                    )
+                )
+                showStatus("Image set as your watermark")
             } else {
                 showStatus("Couldn't use that image (PNG under 12 MB)")
             }

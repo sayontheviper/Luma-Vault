@@ -5,9 +5,6 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,13 +43,9 @@ import com.example.ui.theme.SilverText
 fun WatermarkOptions(
     config: WatermarkConfig,
     onChange: (WatermarkConfig) -> Unit,
-    onPickImage: (Uri) -> Unit,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(config.name) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let(onPickImage)
-    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (config.style != WatermarkStyle.FRAME) {
@@ -115,12 +107,6 @@ fun WatermarkOptions(
         }
 
         if (config.style == WatermarkStyle.IMAGE) {
-            TextButton(onClick = { picker.launch("image/*") }, modifier = Modifier.testTag("watermark_pick_image")) {
-                Text(
-                    text = if (Watermark.hasImage(context)) "Change PNG / APNG image" else "Choose PNG / APNG image",
-                    color = LumaGoldBright,
-                )
-            }
             Text(
                 text = "Use a transparent background. Photos are still images, so an APNG shows its first frame.",
                 style = MaterialTheme.typography.bodySmall,

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.os.Build
@@ -63,7 +64,7 @@ import com.example.model.CameraUiState
 import com.example.camera.PresetLuts
 import com.example.model.FilterCatalog
 import com.example.model.PortraitConfig
-import com.example.ui.components.PortraitLivePreview
+import com.example.ui.components.BlurLevelBadge
 import com.example.ui.components.BottomControlDock
 import com.example.ui.components.FilterDrawer
 import com.example.ui.components.FramingPanel
@@ -164,7 +165,7 @@ fun CameraScreen(
             .fillMaxSize()
             .background(ObsidianBlack),
     ) {
-        // Preview and live portrait blur share one layer, so colour effects cover both
+        // Colour effects apply to the preview layer
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -203,9 +204,6 @@ fun CameraScreen(
                         }
                     },
             )
-            if (uiState.mode == CameraMode.PORTRAIT && uiState.isCameraReady && !uiState.isCapturing) {
-                PortraitLivePreview(previewView, uiState.portraitConfig, Modifier.fillMaxSize())
-            }
         }
 
         // Subtle color-wash preview fallback for API 24-30 where RenderEffect isn't supported
@@ -233,6 +231,13 @@ fun CameraScreen(
             showFocusReticle = uiState.showFocusReticle,
             shutterPulseAlpha = shutterPulse.value,
         )
+
+        if (uiState.mode == CameraMode.PORTRAIT && uiState.activePanel == ActivePanel.NONE) {
+            BlurLevelBadge(
+                uiState.portraitConfig,
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 84.dp),
+            )
+        }
 
         // 3. Floating Edge-to-Edge Liquid Glass Chrome
         Column(

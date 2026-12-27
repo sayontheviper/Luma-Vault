@@ -124,6 +124,7 @@ class PhotoProcessor(private val context: Context) {
             val decoded = decodeOrientedBitmap(
                 file = request.rawFile,
                 mirrorHorizontally = request.isFrontCamera && request.mirrorFrontPhotos,
+                targetPixels = decodePixels(request),
             )
 
             // 2. Crop to target aspect ratio
@@ -169,7 +170,7 @@ class PhotoProcessor(private val context: Context) {
             }
             if (abs(pixels - target) > 100_000L || pixels < target) {
                 if (rawPixels < target && note == null) {
-                    note = "upscaled from ${String.format(Locale.US, "%.1f", rawPixels / 1_000_000f)}MP"
+                    note = "phone gave the app ${String.format(Locale.US, "%.1f", rawPixels / 1_000_000f)}MP, enlarged"
                 }
                 val resized = resize(working, target)
                 working.recycle()
@@ -224,7 +225,21 @@ class PhotoProcessor(private val context: Context) {
             return savedPhoto.copy(note = note)
     }
 
-    private fun decodeOrientedBitmap(file: File, mirrorHorizontally: Boolean): Bitmap {
+    /** Enough pixels that the frame still holds the output size after the aspect crop. */
+    private fun decodePixels(request: ProcessRequest): Long {
+        val output = if (request.resolutionMode == ResolutionMode.MP_12) 12_000_000L else TARGET_PIXELS
+        val option = request.aspectRatio
+        // Long side over short side of the requested frame
+        val ratio = if (option == AspectRatioOption.FULL) {
+            request.viewportRatio.takeIf { it > 0.1f }?.let { max(it, 1f / it) } ?: (16f / 9f)
+        } else {
+            max(option.ratioWidth, option.ratioHeight) / min(option.ratioWidth, option.ratioHeight)
+        }
+        val kept = min(ratio / (4f / 3f), (4f / 3f) / ratio).coerceIn(0.5f, 1f)
+        return (output / kept).toLong()
+    }
+
+    private fun decodeOrientedBitmap(file: File, mirrorHorizontally: Boolean, targetPixels: Long): Bitmap {
         val exif = ExifInterface(file.absolutePath)
         val orientation = exif.getAttributeInt(
             ExifInterface.TAG_ORIENTATION,
@@ -237,14 +252,16 @@ class PhotoProcessor(private val context: Context) {
         // Respect device RAM ceiling while allowing true 25MP (~6000x4200) captures on capable devices
         val maxPixelsAllowed = computeMaxWorkingPixels()
         val rawPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
-        var inSampleSize = 1
-        while (rawPixels / (inSampleSize.toLong() * inSampleSize.toLong()) > maxPixelsAllowed) {
-            inSampleSize *= 2
-        }
-
+        // Scale while decoding to exactly the pixels needed. Power-of-two sampling would turn
+        // a 50MP frame into 12.5MP.
+        val wanted = min(targetPixels, maxPixelsAllowed)
         val decodeOpts = BitmapFactory.Options().apply {
-            this.inSampleSize = inSampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
+            if (rawPixels > wanted * 105 / 100) {
+                inScaled = true
+                inDensity = 10_000
+                inTargetDensity = (10_000 * sqrt(wanted.toDouble() / rawPixels)).roundToInt()
+            }
         }
         val rawBitmap = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
             ?: throw IllegalStateException("Failed to decode captured frame")
@@ -283,7 +300,7 @@ class PhotoProcessor(private val context: Context) {
         context.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
         val spare = (info.availMem - info.threshold).coerceAtLeast(0L)
         // Never sample below 26MP on modern Android; a real shortage is caught as OutOfMemoryError.
-        return (spare / 2 / 12).coerceIn(26_000_000L, 64_000_000L)
+        return (spare / 2 / 12).coerceIn(34_000_000L, 64_000_000L)
     }
 
     private fun cropToAspectRatio(
@@ -457,40 +474,58 @@ class PhotoProcessor(private val context: Context) {
     ): String? {
         val w = output.width
         val h = output.height
-        val scale = min(1f, 1024f / max(w, h))
+        val scale = min(1f, 1536f / max(w, h))
         val sw = (w * scale).roundToInt()
         val sh = (h * scale).roundToInt()
         val small = Bitmap.createScaledBitmap(output, sw, sh, true)
         val pixels = IntArray(sw * sh)
         small.getPixels(pixels, 0, sw, 0, 0, sw, sh)
 
-        val mask = try {
-            SubjectSeparator.foregroundMask(small)
+        val segmented = try {
+            SubjectSeparator.segment(context, small)
         } catch (e: Exception) {
             Log.w("PhotoProcessor", "Subject segmentation unavailable", e)
-            return "no blur: subject detection failed"
-        } finally {
             if (small !== output) small.recycle()
+            return "no blur: subject detection failed"
         }
+        val mask = segmented.mask
         if (mask.count { it > 0.5f } < mask.size / 100) {
+            if (small !== output) small.recycle()
             return "no blur: no subject found"
         }
 
         // Detection coordinates -> full image -> mask.
         FaceRetouch.protectFaces(mask, sw, sh, faces, faceScale * sw / w)
 
-        val alpha = PortraitMath.shapeAlpha(
-            PortraitMath.refineMask(pixels, mask, sw, sh), config.edgeFeather,
-        )
+        val (coefA, coefB) = PortraitMath.edgeCoefficients(pixels, mask, sw, sh, r = 8, eps = 0.0004f)
+
+        // The background is soft anyway, so it is blurred at a smaller size than the edge.
+        val bgScale = min(1f, 1280f / max(sw, sh))
+        val bw = (sw * bgScale).roundToInt()
+        val bh = (sh * bgScale).roundToInt()
+        val smaller = Bitmap.createScaledBitmap(small, bw, bh, true)
+        val bgSource = IntArray(bw * bh)
+        smaller.getPixels(bgSource, 0, bw, 0, 0, bw, bh)
+        if (smaller !== small) smaller.recycle()
+        if (small !== output) small.recycle()
+
+        val alpha = FloatArray(sw * sh) {
+            PortraitMath.shape(coefA[it] * PortraitMath.luminance(pixels[it]) + coefB[it], config.edgeFeather)
+        }
+        // Widened slightly so subject colour cannot bleed into the blur as a halo.
+        val bgAlpha = PortraitMath.resample(alpha, sw, sh, bw, bh)
+        val spread = PortraitMath.boxMean(bgAlpha, bw, bh, 3)
+        for (i in bgAlpha.indices) bgAlpha[i] = max(bgAlpha[i], min(1f, spread[i] * 2.5f))
+
         val apertureFactor = ((16f - config.apertureFStop) / 15f).coerceIn(0.08f, 1f)
         val creamy = if (config.bokehStyle == BokehStyle.CREAMY) 1.3f else 1f
-        val radius = (max(sw, sh) * 0.018f * apertureFactor * creamy).roundToInt().coerceAtLeast(1)
-        val bgPixels = PortraitMath.blurBackground(pixels, alpha, sw, sh, radius)
+        val radius = (max(bw, bh) * 0.018f * apertureFactor * creamy).roundToInt().coerceAtLeast(1)
+        val bgPixels = PortraitMath.blurBackground(bgSource, bgAlpha, bw, bh, radius)
 
         // Aperture-style highlights are drawn on the background only, so they never cover the subject.
         if (config.highlightBoost > 0.04f) {
-            val bg = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
-            bg.setPixels(bgPixels, 0, sw, 0, 0, sw, sh)
+            val bg = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            bg.setPixels(bgPixels, 0, bw, 0, 0, bw, bh)
             renderSpecularBokehHighlights(
                 canvas = Canvas(bg),
                 sourceSmall = bg,
@@ -499,7 +534,7 @@ class PhotoProcessor(private val context: Context) {
                 focusX = focusX,
                 focusY = focusY,
             )
-            bg.getPixels(bgPixels, 0, sw, 0, 0, sw, sh)
+            bg.getPixels(bgPixels, 0, bw, 0, 0, bw, bh)
             bg.recycle()
         }
 
@@ -508,7 +543,9 @@ class PhotoProcessor(private val context: Context) {
         while (top < h) {
             val rows = min(64, h - top)
             output.getPixels(strip, 0, w, 0, top, w, rows)
-            PortraitMath.composite(strip, w, h, top, rows, bgPixels, alpha, sw, sh)
+            PortraitMath.composite(
+                strip, w, h, top, rows, bgPixels, bw, bh, coefA, coefB, sw, sh, config.edgeFeather,
+            )
             output.setPixels(strip, 0, w, 0, top, w, rows)
             top += rows
         }
@@ -528,7 +565,7 @@ class PhotoProcessor(private val context: Context) {
             }
             Canvas(output).drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         }
-        return null
+        return if (segmented.basic) "basic portrait model used (large model could not run)" else null
     }
 
     private fun renderSpecularBokehHighlights(

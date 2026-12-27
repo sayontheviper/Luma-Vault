@@ -14,6 +14,20 @@ import java.util.concurrent.TimeUnit
 /** On-device subject segmentation via ML Kit. Call off the main thread. */
 object SubjectSeparator {
 
+    /** Best available mask. [basic] is true when the large model could not run. */
+    data class Result(val mask: FloatArray, val basic: Boolean)
+
+    fun segment(context: android.content.Context, bitmap: Bitmap): Result {
+        try {
+            IsnetModel.mask(context, bitmap)?.let { return Result(it, basic = false) }
+        } catch (e: Exception) {
+            Log.w("SubjectSeparator", "ISNet unavailable", e)
+        } catch (e: OutOfMemoryError) {
+            Log.w("SubjectSeparator", "ISNet ran out of memory", e)
+        }
+        return Result(foregroundMask(bitmap), basic = true)
+    }
+
     /** People, pets and objects. Falls back to the bundled person model when unavailable. */
     fun foregroundMask(bitmap: Bitmap): FloatArray = try {
         subjectMask(bitmap)
