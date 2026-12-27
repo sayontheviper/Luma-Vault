@@ -52,6 +52,8 @@ android {
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
+      // A debuggable app runs its Kotlin pixel loops far slower; this build is for daily use
+      isDebuggable = false
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")

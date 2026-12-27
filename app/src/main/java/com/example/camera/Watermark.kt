@@ -61,6 +61,30 @@ object Watermark {
         if (config.showTime) SimpleDateFormat("HH:mm", Locale.US).format(time) else null,
     ).joinToString("  ·  ")
 
+    /** The uploaded image, sampled down to a sensible size, or null. An APNG gives its first frame. */
+    fun loadImage(context: Context): Bitmap? {
+        val file = imageFile(context)
+        if (!file.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
+        return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    /** Width the small logo takes at [height], keeping its shape. */
+    fun logoWidth(logo: Bitmap, height: Float): Float = minOf(height * logo.width / logo.height, height * 5f)
+
+    /** Draws the logo centred on [centerY] with its left edge at [x]. */
+    fun drawLogo(canvas: Canvas, logo: Bitmap, x: Float, centerY: Float, height: Float) {
+        val width = logoWidth(logo, height)
+        val h = width * logo.height / logo.width
+        canvas.drawBitmap(
+            logo, null, RectF(x, centerY - h / 2f, x + width, centerY + h / 2f),
+            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
+        )
+    }
+
     /** Draws an overlay style onto a mutable bitmap. FRAME is handled by the photo processor. */
     fun draw(context: Context, target: Bitmap, config: WatermarkConfig, time: Date = Date()) {
         val canvas = Canvas(target)
@@ -87,20 +111,30 @@ object Watermark {
             WatermarkPosition.RIGHT -> target.width - margin - width
         }
 
-        fun line(text: String, p: Paint, y: Float) {
+        val logo = if (config.showLogo && config.style != WatermarkStyle.IMAGE) loadImage(context) else null
+
+        fun line(text: String, p: Paint, y: Float, mark: Bitmap? = null) {
+            val height = p.textSize * 1.4f
+            val gap = if (mark != null && text.isNotEmpty()) p.textSize * 0.45f else 0f
+            val markWidth = if (mark != null) logoWidth(mark, height) else 0f
+            val room = maxWidth - markWidth - gap
             val width = p.measureText(text)
-            if (width > maxWidth) p.textSize *= maxWidth / width
-            canvas.drawText(text, left(p.measureText(text)), y, p)
+            if (width > room && room > 0f) p.textSize *= room / width
+            val textWidth = p.measureText(text)
+            val x = left(markWidth + gap + textWidth)
+            if (mark != null) drawLogo(canvas, mark, x, y - p.textSize * 0.33f, height)
+            canvas.drawText(text, x + markWidth + gap, y, p)
         }
 
-        // Name on top, date underneath
+        // Name on top, date underneath; the logo sits beside the date, or the name without one
         fun stacked(namePaint: Paint, datePaint: Paint, gap: Float) {
             var y = baseline
             if (date.isNotEmpty()) {
-                line(date, datePaint, y)
+                line(date, datePaint, y, logo)
                 y -= datePaint.textSize + gap
             }
-            if (name.isNotEmpty()) line(name, namePaint, y)
+            if (name.isNotEmpty()) line(name, namePaint, y, if (date.isEmpty()) logo else null)
+            else if (date.isEmpty() && logo != null) line("", namePaint, y, logo)
         }
 
         val small = paint(R.font.plus_jakarta_sans, unit * 0.55f, spacing = 0.18f)
@@ -114,7 +148,7 @@ object Watermark {
                     if (config.showDate) SimpleDateFormat("''yy MM dd", Locale.US).format(time) else null,
                     if (config.showTime) SimpleDateFormat("HH:mm", Locale.US).format(time) else null,
                 ).joinToString("  ")
-                line(text, film, baseline)
+                line(text, film, baseline, logo)
             }
             WatermarkStyle.SIGNATURE ->
                 stacked(paint(R.font.wm_great_vibes, unit * 2.1f), small, unit * 0.35f)
@@ -140,7 +174,7 @@ object Watermark {
             WatermarkStyle.MINIMAL -> {
                 val text = listOf(name.uppercase(Locale.getDefault()), date)
                     .filter { it.isNotEmpty() }.joinToString("   |   ")
-                line(text, paint(R.font.space_grotesk, unit * 0.65f, spacing = 0.22f), baseline)
+                line(text, paint(R.font.space_grotesk, unit * 0.65f, spacing = 0.22f), baseline, logo)
             }
             WatermarkStyle.IMAGE -> {
                 var y = baseline
@@ -151,6 +185,7 @@ object Watermark {
                 drawImage(context, canvas, config, short, y, ::left)
             }
         }
+        logo?.recycle()
     }
 
     private fun drawImage(
@@ -161,15 +196,7 @@ object Watermark {
         bottom: Float,
         left: (Float) -> Float,
     ) {
-        val file = imageFile(context)
-        if (!file.exists()) return
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(file.absolutePath, bounds)
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
-        // For an APNG this is its first frame, which is what a still photo can hold
-        val image = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: return
+        val image = loadImage(context) ?: return
         var width = short * 0.24f * config.scale
         var height = width * image.height / image.width
         val maxHeight = short * 0.35f

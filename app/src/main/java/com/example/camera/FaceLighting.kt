@@ -42,11 +42,15 @@ object FaceLighting {
     }
 
     private fun fill(bitmap: Bitmap) {
-        val row = IntArray(bitmap.width)
-        for (y in 0 until bitmap.height) {
-            bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
-            for (x in row.indices) row[x] = relight(row[x], 0f, 0.10f, 0f)
-            bitmap.setPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+        val width = bitmap.width
+        Parallel.strips(bitmap.height, 64) {
+            val pixels = IntArray(width * 64)
+            val process = { top: Int, rows: Int ->
+                synchronized(bitmap) { bitmap.getPixels(pixels, 0, width, 0, top, width, rows) }
+                for (i in 0 until width * rows) pixels[i] = relight(pixels[i], 0f, 0.10f, 0f)
+                synchronized(bitmap) { bitmap.setPixels(pixels, 0, width, 0, top, width, rows) }
+            }
+            process
         }
     }
 
@@ -166,26 +170,35 @@ object FaceLighting {
             shade[i] = (values[i] and 255) * a
         }
 
-        val row = IntArray(roi.width())
-        for (y in 0 until roi.height()) {
-            val my = (y * shrink).coerceIn(0f, mh - 1f)
-            val y0 = my.toInt()
-            val y1 = min(y0 + 1, mh - 1)
-            val ty = my - y0
-            bitmap.getPixels(row, 0, roi.width(), roi.left, roi.top + y, roi.width(), 1)
-            for (x in row.indices) {
-                val mx = (x * shrink).coerceIn(0f, mw - 1f)
-                val x0 = mx.toInt()
-                val x1 = min(x0 + 1, mw - 1)
-                val tx = mx - x0
-                fun sample(a: FloatArray): Float {
-                    val top = a[y0 * mw + x0] + (a[y0 * mw + x1] - a[y0 * mw + x0]) * tx
-                    val bottom = a[y1 * mw + x0] + (a[y1 * mw + x1] - a[y1 * mw + x0]) * tx
-                    return top + (bottom - top) * ty
+        Parallel.strips(roi.height(), 32) {
+            val row = IntArray(roi.width())
+            val process = { top: Int, rows: Int ->
+                for (y in top until top + rows) {
+                    val my = (y * shrink).coerceIn(0f, mh - 1f)
+                    val y0 = my.toInt()
+                    val y1 = min(y0 + 1, mh - 1)
+                    val ty = my - y0
+                    synchronized(bitmap) {
+                        bitmap.getPixels(row, 0, roi.width(), roi.left, roi.top + y, roi.width(), 1)
+                    }
+                    for (x in row.indices) {
+                        val mx = (x * shrink).coerceIn(0f, mw - 1f)
+                        val x0 = mx.toInt()
+                        val x1 = min(x0 + 1, mw - 1)
+                        val tx = mx - x0
+                        fun sample(a: FloatArray): Float {
+                            val upper = a[y0 * mw + x0] + (a[y0 * mw + x1] - a[y0 * mw + x0]) * tx
+                            val lower = a[y1 * mw + x0] + (a[y1 * mw + x1] - a[y1 * mw + x0]) * tx
+                            return upper + (lower - upper) * ty
+                        }
+                        row[x] = relight(row[x], sample(gain), sample(lift), sample(shade))
+                    }
+                    synchronized(bitmap) {
+                        bitmap.setPixels(row, 0, roi.width(), roi.left, roi.top + y, roi.width(), 1)
+                    }
                 }
-                row[x] = relight(row[x], sample(gain), sample(lift), sample(shade))
             }
-            bitmap.setPixels(row, 0, roi.width(), roi.left, roi.top + y, roi.width(), 1)
+            process
         }
     }
 

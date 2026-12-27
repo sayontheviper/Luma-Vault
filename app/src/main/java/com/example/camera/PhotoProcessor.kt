@@ -42,6 +42,7 @@ import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.FutureTask
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -136,13 +137,27 @@ class PhotoProcessor(private val context: Context) {
                 cropped.copy(Bitmap.Config.ARGB_8888, true).also { cropped.recycle() }
             }
 
+            // Faces are searched on a small copy while the full photo is being sharpened
+            var faceCopy: Bitmap? = null
+            var search: FutureTask<List<Face>>? = null
+            if (request.lighting != LightingMode.OFF) {
+                val shrink = min(1f, 1280f / max(working.width, working.height))
+                var small = Bitmap.createScaledBitmap(
+                    working, (working.width * shrink).roundToInt(), (working.height * shrink).roundToInt(), true,
+                )
+                if (small === working) small = working.copy(Bitmap.Config.ARGB_8888, false)
+                faceCopy = small
+                search = FutureTask { FaceRetouch.detect(small) }.also { Thread(it).start() }
+            }
+
             // 3. Denoise, sharpen and tone at native resolution, before any resampling
             enhance(working, request.processingProfile)
 
             // 4. Face lighting
-            if (request.lighting != LightingMode.OFF) {
-                val faces = FaceRetouch.detect(working)
-                val faceScale = max(1f, max(working.width, working.height) / 1280f)
+            if (search != null && faceCopy != null) {
+                val faces = search.get()
+                val faceScale = max(working.width, working.height).toFloat() / max(faceCopy.width, faceCopy.height)
+                faceCopy.recycle()
                 FaceLighting.apply(working, faces, faceScale, request.lighting)
                 if (faces.isEmpty() && request.lighting != LightingMode.NATURAL) {
                     note = "no face found, ${request.lighting.title} not applied"
@@ -440,21 +455,39 @@ class PhotoProcessor(private val context: Context) {
 
         val identity = ColorMatrix().array
         val changesColour = matrix.array.indices.any { abs(matrix.array[it] - identity[it]) > 0.0001f }
-        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
-        val canvas = Canvas(bitmap)
-        var top = 0
-        while (changesColour && top < bitmap.height) {
-            val rows = min(128, bitmap.height - top)
-            val strip = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, rows)
-                .let { if (it === bitmap) it.copy(Bitmap.Config.ARGB_8888, false) else it }
-            canvas.drawBitmap(strip, 0f, top.toFloat(), paint)
-            strip.recycle()
-            top += rows
-        }
-
+        val m = matrix.array
         val filter = request.filter
-        if (filter.id != FilterCatalog.DEFAULT_FILTER.id && request.filterIntensity > 0.01f) {
-            PresetLuts.applyTo(context, bitmap, filter, request.filterIntensity)
+        val engine = if (filter.id != FilterCatalog.DEFAULT_FILTER.id && request.filterIntensity > 0.01f) {
+            PresetLuts.engine(context, filter, bitmap.width, bitmap.height, request.filterIntensity)
+        } else {
+            null
+        }
+        if (!changesColour && engine == null) return
+
+        val width = bitmap.width
+        val stripRows = 64
+        Parallel.strips(bitmap.height, stripRows) {
+            val pixels = IntArray(width * stripRows)
+            val process = { top: Int, rows: Int ->
+                synchronized(bitmap) { bitmap.getPixels(pixels, 0, width, 0, top, width, rows) }
+                if (changesColour) applyMatrix(pixels, width * rows, m)
+                engine?.apply(pixels, top, rows)
+                synchronized(bitmap) { bitmap.setPixels(pixels, 0, width, 0, top, width, rows) }
+            }
+            process
+        }
+    }
+
+    private fun applyMatrix(pixels: IntArray, count: Int, m: FloatArray) {
+        for (i in 0 until count) {
+            val c = pixels[i]
+            val r = ((c shr 16) and 255).toFloat()
+            val g = ((c shr 8) and 255).toFloat()
+            val b = (c and 255).toFloat()
+            pixels[i] = (c and (0xFF shl 24)) or
+                ((m[0] * r + m[1] * g + m[2] * b + m[4] + 0.5f).toInt().coerceIn(0, 255) shl 16) or
+                ((m[5] * r + m[6] * g + m[7] * b + m[9] + 0.5f).toInt().coerceIn(0, 255) shl 8) or
+                (m[10] * r + m[11] * g + m[12] * b + m[14] + 0.5f).toInt().coerceIn(0, 255)
         }
     }
 
@@ -500,10 +533,20 @@ class PhotoProcessor(private val context: Context) {
             letterSpacing = 0.04f
         }
         // Shrink the details if a long name leaves too little room
-        val room = out.width - pad * 3 - brandPaint.measureText(request.watermark.name.trim().ifEmpty { "LUMA VAULT" })
+        val logo = if (request.watermark.showLogo) Watermark.loadImage(context) else null
+        val logoHeight = barHeight * 0.5f
+        val logoSpace = if (logo != null) Watermark.logoWidth(logo, logoHeight) + pad * 0.4f else 0f
+        val room = out.width - pad * 3 - logoSpace -
+            brandPaint.measureText(request.watermark.name.trim().ifEmpty { "LUMA VAULT" })
         val needed = infoPaint.measureText(infoText)
         if (needed > room && room > 0) infoPaint.textSize *= room / needed
         canvas.drawText(infoText, out.width - pad, textY, infoPaint)
+        if (logo != null) {
+            // Just before the date and time, which lead the right-hand text
+            val x = out.width - pad - infoPaint.measureText(infoText) - logoSpace
+            Watermark.drawLogo(canvas, logo, x, textY - infoPaint.textSize * 0.33f, logoHeight)
+            logo.recycle()
+        }
         return out
     }
 

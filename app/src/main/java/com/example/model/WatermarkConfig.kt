@@ -22,4 +22,6 @@ data class WatermarkConfig(
     val scale: Float = 1f,
     /** Changes whenever a new watermark image is imported, so previews refresh. */
     val imageStamp: Long = 0L,
+    /** Draw the uploaded image small beside the date and time in the other styles. */
+    val showLogo: Boolean = true,
 )

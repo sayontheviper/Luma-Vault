@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object Parallel {
 
-    private val cores = Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
+    private val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
 
     fun strips(height: Int, stripRows: Int, worker: () -> (top: Int, rows: Int) -> Unit) {
         val next = AtomicInteger()

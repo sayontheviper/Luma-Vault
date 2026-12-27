@@ -328,11 +328,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 setAddWatermark(true)
                 setWatermark(
                     _uiState.value.watermark.copy(
-                        style = com.example.model.WatermarkStyle.IMAGE,
+                        showLogo = true,
                         imageStamp = System.currentTimeMillis(),
                     )
                 )
-                showStatus("Image set as your watermark")
+                showStatus("Image added beside your watermark")
             } else {
                 showStatus("Couldn't use that image (PNG under 12 MB)")
             }

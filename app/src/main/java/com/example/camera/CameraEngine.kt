@@ -201,7 +201,7 @@ class CameraEngine(private val context: Context) {
             .also { it.surfaceProvider = previewView.surfaceProvider }
 
         val imageCaptureBuilder = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
             .setResolutionSelector(resolutionSelector)
             .setTargetRotation(displayRotation)
             .setJpegQuality(96)

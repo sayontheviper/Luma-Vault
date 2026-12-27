@@ -17,26 +17,12 @@ object PresetLuts {
     fun load(context: Context, filter: CameraFilter): ByteArray =
         context.assets.open("luts/${filter.id}.lut").use { it.readBytes() }
 
-    /** Renders [filter] into the mutable [bitmap] in place, using all CPU cores. */
-    fun applyTo(context: Context, bitmap: Bitmap, filter: CameraFilter, intensity: Float) {
-        val width = bitmap.width
-        val height = bitmap.height
-        val engine = LutEngine(
-            load(context, filter), width, height, intensity,
-            filter.grainAmount, filter.grainSize,
-            filter.vignetteAmount, filter.vignetteMidpoint, filter.vignetteFeather,
-        )
-        val stripRows = 64
-        Parallel.strips(height, stripRows) {
-            val pixels = IntArray(width * stripRows)
-            val process = { top: Int, rows: Int ->
-                synchronized(bitmap) { bitmap.getPixels(pixels, 0, width, 0, top, width, rows) }
-                engine.apply(pixels, top, rows)
-                synchronized(bitmap) { bitmap.setPixels(pixels, 0, width, 0, top, width, rows) }
-            }
-            process
-        }
-    }
+    /** The renderer for [filter] on a photo of this size. */
+    fun engine(context: Context, filter: CameraFilter, width: Int, height: Int, intensity: Float) = LutEngine(
+        load(context, filter), width, height, intensity,
+        filter.grainAmount, filter.grainSize,
+        filter.vignetteAmount, filter.vignetteMidpoint, filter.vignetteFeather,
+    )
 
     private const val PREVIEW_SHADER = """
         uniform shader content;

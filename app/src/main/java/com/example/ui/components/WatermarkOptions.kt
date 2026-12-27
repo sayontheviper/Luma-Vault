@@ -90,6 +90,9 @@ fun WatermarkOptions(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip("Date", config.showDate) { onChange(config.copy(showDate = !config.showDate)) }
             Chip("Time", config.showTime) { onChange(config.copy(showTime = !config.showTime)) }
+            if (config.style != WatermarkStyle.IMAGE && Watermark.hasImage(context)) {
+                Chip("My image", config.showLogo) { onChange(config.copy(showLogo = !config.showLogo)) }
+            }
             if (config.style != WatermarkStyle.FRAME) {
                 WatermarkPosition.entries.forEach { position ->
                     Chip(position.label, position == config.position) { onChange(config.copy(position = position)) }

@@ -56,6 +56,7 @@ class CameraPreferences(private val context: Context) {
         val WM_POSITION = stringPreferencesKey("watermark_position")
         val WM_SCALE = stringPreferencesKey("watermark_scale")
         val WM_IMAGE = stringPreferencesKey("watermark_image_stamp")
+        val WM_LOGO = booleanPreferencesKey("watermark_logo")
         val HEIC = booleanPreferencesKey("save_heic")
         val HAPTICS = booleanPreferencesKey("enable_shutter_haptics")
     }
@@ -97,6 +98,7 @@ class CameraPreferences(private val context: Context) {
                     ?: WatermarkPosition.RIGHT,
                 scale = prefs[Keys.WM_SCALE]?.toFloatOrNull()?.coerceIn(0.6f, 1.8f) ?: 1f,
                 imageStamp = prefs[Keys.WM_IMAGE]?.toLongOrNull() ?: 0L,
+                showLogo = prefs[Keys.WM_LOGO] ?: true,
             ),
             saveHeic = prefs[Keys.HEIC] ?: false,
             enableShutterHaptics = prefs[Keys.HAPTICS] ?: true,
@@ -154,6 +156,7 @@ class CameraPreferences(private val context: Context) {
             it[Keys.WM_POSITION] = config.position.name
             it[Keys.WM_SCALE] = config.scale.toString()
             it[Keys.WM_IMAGE] = config.imageStamp.toString()
+            it[Keys.WM_LOGO] = config.showLogo
         }
     }
 

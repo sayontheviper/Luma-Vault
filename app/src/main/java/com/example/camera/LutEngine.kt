@@ -1,7 +1,6 @@
 package com.example.camera
 
 import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -23,6 +22,11 @@ class LutEngine(
         require(lut.size == SIZE * SIZE * SIZE * 3) { "Unexpected LUT size ${lut.size}" }
     }
 
+    // Looked up once per channel value instead of recomputed for every pixel
+    private val cell = IntArray(256) { minOf((it * STEP).toInt(), SIZE - 2) }
+    private val fraction = FloatArray(256) { it * STEP - cell[it] }
+    private val table = FloatArray(lut.size) { (lut[it].toInt() and 0xFF).toFloat() }
+
     private val mix = intensity.coerceIn(0f, 1f)
     private val grain = grainAmount * mix * 36f
     private val grainCell = (maxOf(width, height) / 2400f * (1f + grainSize * 2f)).coerceAtLeast(1f)
@@ -42,16 +46,10 @@ class LutEngine(
                 val g = (c shr 8) and 0xFF
                 val b = c and 0xFF
 
-                val rf = r * STEP
-                val gf = g * STEP
-                val bf = b * STEP
-                val r0 = minOf(rf.toInt(), SIZE - 2)
-                val g0 = minOf(gf.toInt(), SIZE - 2)
-                val b0 = minOf(bf.toInt(), SIZE - 2)
-                val tr = rf - r0
-                val tg = gf - g0
-                val tb = bf - b0
-                val base = ((b0 * SIZE + g0) * SIZE + r0) * 3
+                val tr = fraction[r]
+                val tg = fraction[g]
+                val tb = fraction[b]
+                val base = ((cell[b] * SIZE + cell[g]) * SIZE + cell[r]) * 3
 
                 var outR = r + (sample(base, tr, tg, tb) - r) * mix
                 var outG = g + (sample(base + 1, tr, tg, tb) - g) * mix
@@ -79,15 +77,15 @@ class LutEngine(
                 }
 
                 pixels[i] = (c and ALPHA) or
-                    (outR.roundToInt().coerceIn(0, 255) shl 16) or
-                    (outG.roundToInt().coerceIn(0, 255) shl 8) or
-                    outB.roundToInt().coerceIn(0, 255)
+                    ((outR + 0.5f).toInt().coerceIn(0, 255) shl 16) or
+                    ((outG + 0.5f).toInt().coerceIn(0, 255) shl 8) or
+                    (outB + 0.5f).toInt().coerceIn(0, 255)
                 i++
             }
         }
     }
 
-    private fun at(index: Int): Float = (lut[index].toInt() and 0xFF).toFloat()
+    private fun at(index: Int): Float = table[index]
 
     private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
