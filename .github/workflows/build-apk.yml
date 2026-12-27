@@ -32,7 +32,7 @@ jobs:
           echo "fc16ebd8b0c10d971d3513d564d01e29  app/src/main/assets/models/isnet.onnx" | md5sum -c -
       - name: Check the model runs the way the app calls it
         run: |
-          pip install --quiet onnxruntime==1.22.0 numpy
+          pip install --quiet onnxruntime numpy
           python3 - <<'PY'
           import numpy as np, onnxruntime as ort
           s = ort.InferenceSession("app/src/main/assets/models/isnet.onnx")
