@@ -36,23 +36,31 @@ object ImageEnhance {
         }
     }
 
+    /** Luma of the dst.size pixels starting at [offset]. */
+    fun lumaRow(src: IntArray, offset: Int, dst: IntArray) {
+        for (x in dst.indices) dst[x] = luma(src[offset + x])
+    }
+
     /**
-     * Sharpens one row from its neighbours. Tiny differences are treated as noise and softened,
-     * real edges are boosted, and the boost is limited to avoid halos.
+     * Sharpens one row from the luma of itself and its neighbours. Tiny differences are treated
+     * as noise and softened, real edges are boosted, and the boost is limited to avoid halos.
      */
-    fun sharpenRow(prev: IntArray, cur: IntArray, next: IntArray, out: IntArray, amount: Float) {
+    fun sharpenRow(
+        prev: IntArray, cur: IntArray, next: IntArray,
+        src: IntArray, srcOffset: Int, out: IntArray, outOffset: Int, amount: Float,
+    ) {
         val w = cur.size
         for (x in 0 until w) {
             val l = if (x > 0) x - 1 else 0
             val r = if (x < w - 1) x + 1 else x
-            val blur = (luma(prev[l]) + 2 * luma(prev[x]) + luma(prev[r]) +
-                2 * luma(cur[l]) + 4 * luma(cur[x]) + 2 * luma(cur[r]) +
-                luma(next[l]) + 2 * luma(next[x]) + luma(next[r])) / 16f
-            val detail = luma(cur[x]) - blur
+            val blur = (prev[l] + 2 * prev[x] + prev[r] +
+                2 * cur[l] + 4 * cur[x] + 2 * cur[r] +
+                next[l] + 2 * next[x] + next[r]) / 16f
+            val detail = cur[x] - blur
             val delta = if (abs(detail) < 3f) -0.4f * detail else (amount * detail).coerceIn(-22f, 22f)
             val d = delta.toInt()
-            val c = cur[x]
-            out[x] = (0xFF shl 24) or
+            val c = src[srcOffset + x]
+            out[outOffset + x] = (0xFF shl 24) or
                 ((((c shr 16) and 255) + d).coerceIn(0, 255) shl 16) or
                 ((((c shr 8) and 255) + d).coerceIn(0, 255) shl 8) or
                 ((c and 255) + d).coerceIn(0, 255)

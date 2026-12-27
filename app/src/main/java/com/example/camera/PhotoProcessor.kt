@@ -242,6 +242,7 @@ class PhotoProcessor(private val context: Context) {
         val wanted = min(targetPixels, maxPixelsAllowed)
         val decodeOpts = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = true
             if (rawPixels > wanted * 105 / 100) {
                 inScaled = true
                 inDensity = 10_000
@@ -345,29 +346,48 @@ class PhotoProcessor(private val context: Context) {
             PhotoProcessingProfile.FILM -> 0.2f
         }
 
-        fun read(y: Int, into: IntArray) {
-            bitmap.getPixels(into, 0, w, 0, y, w, 1)
-            for (x in 0 until w) {
-                val c = into[x]
-                into[x] = (0xFF shl 24) or (curve[(c shr 16) and 255] shl 16) or
-                    (curve[(c shr 8) and 255] shl 8) or curve[c and 255]
+        // Strips are edited in place, so the rows on each strip border are saved before any
+        // thread starts: a neighbour must see them as they were.
+        val stripRows = 64
+        val borders = HashMap<Int, IntArray>()
+        for (top in stripRows until h step stripRows) {
+            for (y in intArrayOf(top - 1, top)) {
+                borders[y] = IntArray(w).also { bitmap.getPixels(it, 0, w, 0, y, w, 1) }
             }
         }
 
-        var prev = IntArray(w)
-        var cur = IntArray(w)
-        var next = IntArray(w)
-        val out = IntArray(w)
-        read(0, cur)
-        cur.copyInto(prev)
-        for (y in 0 until h) {
-            if (y + 1 < h) read(y + 1, next) else cur.copyInto(next)
-            ImageEnhance.sharpenRow(prev, cur, next, out, amount)
-            bitmap.setPixels(out, 0, w, 0, y, w, 1)
-            val free = prev
-            prev = cur
-            cur = next
-            next = free
+        Parallel.strips(h, stripRows) {
+            val src = IntArray(w * (stripRows + 2))
+            val dst = IntArray(w * stripRows)
+            val lumas = Array(3) { IntArray(w) }
+            val process = { top: Int, rows: Int ->
+                synchronized(bitmap) { bitmap.getPixels(src, w, w, 0, top, w, rows) }
+                // Row 0 of src is the row above the strip, row rows+1 the row below
+                val above = borders[top - 1]
+                if (above != null) above.copyInto(src, 0) else src.copyInto(src, 0, w, 2 * w)
+                val below = borders[top + rows]
+                if (below != null) below.copyInto(src, (rows + 1) * w)
+                else src.copyInto(src, (rows + 1) * w, rows * w, (rows + 1) * w)
+
+                for (i in 0 until w * (rows + 2)) {
+                    val c = src[i]
+                    src[i] = (0xFF shl 24) or (curve[(c shr 16) and 255] shl 16) or
+                        (curve[(c shr 8) and 255] shl 8) or curve[c and 255]
+                }
+                var (prev, cur, next) = Triple(lumas[0], lumas[1], lumas[2])
+                ImageEnhance.lumaRow(src, 0, prev)
+                ImageEnhance.lumaRow(src, w, cur)
+                for (row in 0 until rows) {
+                    ImageEnhance.lumaRow(src, (row + 2) * w, next)
+                    ImageEnhance.sharpenRow(prev, cur, next, src, (row + 1) * w, dst, row * w, amount)
+                    val free = prev
+                    prev = cur
+                    cur = next
+                    next = free
+                }
+                synchronized(bitmap) { bitmap.setPixels(dst, 0, w, 0, top, w, rows) }
+            }
+            process
         }
     }
 
@@ -375,35 +395,23 @@ class PhotoProcessor(private val context: Context) {
     private fun resize(source: Bitmap, target: Long): Bitmap {
         val (dw, dh) = ImageEnhance.sizeFor(source.width, source.height, target)
         val out = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888)
-        val workers = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val stripRows = 48
-        var failure: Throwable? = null
-        val threads = List(workers) { worker ->
-            Thread {
-                try {
-                    val dst = IntArray(dw * stripRows)
-                    var top = worker * stripRows
-                    while (top < dh) {
-                        val rows = min(stripRows, dh - top)
-                        val from = ((top + 0.5f) * source.height / dh - 0.5f).toInt().minus(2)
-                            .coerceIn(0, source.height - 1)
-                        val to = ((top + rows - 0.5f) * source.height / dh - 0.5f).toInt().plus(3)
-                            .coerceIn(0, source.height - 1)
-                        val src = IntArray(source.width * (to - from + 1))
-                        synchronized(source) {
-                            source.getPixels(src, 0, source.width, 0, from, source.width, to - from + 1)
-                        }
-                        ImageEnhance.resizeRows(src, source.width, source.height, from, dst, dw, dh, top, rows)
-                        synchronized(out) { out.setPixels(dst, 0, dw, 0, top, dw, rows) }
-                        top += workers * stripRows
-                    }
-                } catch (t: Throwable) {
-                    failure = t
+        Parallel.strips(dh, stripRows) {
+            val dst = IntArray(dw * stripRows)
+            val process = { top: Int, rows: Int ->
+                val from = ((top + 0.5f) * source.height / dh - 0.5f).toInt().minus(2)
+                    .coerceIn(0, source.height - 1)
+                val to = ((top + rows - 0.5f) * source.height / dh - 0.5f).toInt().plus(3)
+                    .coerceIn(0, source.height - 1)
+                val src = IntArray(source.width * (to - from + 1))
+                synchronized(source) {
+                    source.getPixels(src, 0, source.width, 0, from, source.width, to - from + 1)
                 }
-            }.apply { start() }
+                ImageEnhance.resizeRows(src, source.width, source.height, from, dst, dw, dh, top, rows)
+                synchronized(out) { out.setPixels(dst, 0, dw, 0, top, dw, rows) }
+            }
+            process
         }
-        threads.forEach { it.join() }
-        failure?.let { throw it }
         return out
     }
 
@@ -430,10 +438,12 @@ class PhotoProcessor(private val context: Context) {
         )
         matrix.preConcat(profile)
 
+        val identity = ColorMatrix().array
+        val changesColour = matrix.array.indices.any { abs(matrix.array[it] - identity[it]) > 0.0001f }
         val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
         val canvas = Canvas(bitmap)
         var top = 0
-        while (top < bitmap.height) {
+        while (changesColour && top < bitmap.height) {
             val rows = min(128, bitmap.height - top)
             val strip = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, rows)
                 .let { if (it === bitmap) it.copy(Bitmap.Config.ARGB_8888, false) else it }

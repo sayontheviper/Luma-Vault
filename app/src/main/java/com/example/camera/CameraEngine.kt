@@ -32,6 +32,10 @@ import com.example.model.FlashModeOption
 import com.example.model.HardwareLens
 import com.example.model.ResolutionMode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -59,6 +63,7 @@ class CameraEngine(private val context: Context) {
     private var imageCaptureUseCase: ImageCapture? = null
     private val captureExecutor = Executors.newSingleThreadExecutor()
     private val cameraMutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private data class BindRequest(
         val owner: LifecycleOwner,
@@ -196,7 +201,7 @@ class CameraEngine(private val context: Context) {
             .also { it.surfaceProvider = previewView.surfaceProvider }
 
         val imageCaptureBuilder = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
             .setResolutionSelector(resolutionSelector)
             .setTargetRotation(displayRotation)
             .setJpegQuality(96)
@@ -378,9 +383,17 @@ class CameraEngine(private val context: Context) {
             delay(600)
             null
         }
-        bind(lastRequest ?: request)
-        setZoomRatio(zoom)
-        setExposureCompensation(exposure)
+        // Restart the viewfinder without holding up processing. This waits for the capture lock,
+        // so it runs right after the file is handed over and before any further shot.
+        scope.launch {
+            cameraMutex.withLock {
+                runCatching {
+                    bind(lastRequest ?: request)
+                    setZoomRatio(zoom)
+                    setExposureCompensation(exposure)
+                }.onFailure { Log.w("CameraEngine", "Viewfinder restart failed", it) }
+            }
+        }
         file
     }
 
@@ -426,6 +439,7 @@ class CameraEngine(private val context: Context) {
             cameraProvider?.unbindAll()
         } catch (_: Exception) {
         }
+        scope.cancel()
         captureExecutor.shutdown()
     }
 }

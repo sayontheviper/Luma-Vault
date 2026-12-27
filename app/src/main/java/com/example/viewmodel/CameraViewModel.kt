@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.atan2
 
 class CameraViewModel(application: Application) : AndroidViewModel(application), SensorEventListener {
@@ -396,6 +398,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { preferences.setPalette(palette) }
     }
 
+    private val processingMutex = Mutex()
+    private var pendingPhotos = 0
+
     fun capturePhoto(viewportRatio: Float) {
         val state = _uiState.value
         if (state.isCapturing || !state.isCameraReady) return
@@ -408,11 +413,16 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         }
 
         viewModelScope.launch {
+            var queued = false
             try {
+                val started = android.os.SystemClock.elapsedRealtime()
                 val rawFile = cameraEngine.captureTempPhoto()
+                pendingPhotos++
+                queued = true
                 _uiState.update { it.copy(isCapturing = false, isProcessing = true) }
 
-                val processed = photoProcessor.processAndSave(
+                // One photo is edited at a time (memory); the shutter stays free meanwhile
+                val processed = processingMutex.withLock { photoProcessor.processAndSave(
                     PhotoProcessor.ProcessRequest(
                         rawFile = rawFile,
                         isFrontCamera = state.isFrontCamera,
@@ -430,18 +440,22 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         saveHeic = state.saveHeic,
                         viewportRatio = viewportRatio,
                     )
-                )
+                ) }
+                pendingPhotos--
+                queued = false
+                val seconds = (android.os.SystemClock.elapsedRealtime() - started) / 1000f
 
                 _uiState.update { s ->
                     s.copy(
-                        isProcessing = false,
+                        isProcessing = pendingPhotos > 0,
                         lastCapturedPhoto = processed,
                         vaultPhotos = listOf(processed) + s.vaultPhotos.filterNot { it.uri == processed.uri },
                     )
                 }
-                showStatus("Saved · ${processed.megapixelsLabel}" + (processed.note?.let { " · $it" } ?: ""))
+                showStatus("Saved · ${processed.megapixelsLabel} · ${String.format(java.util.Locale.US, "%.1f", seconds)} s" + (processed.note?.let { " · $it" } ?: ""))
             } catch (e: Exception) {
-                _uiState.update { it.copy(isCapturing = false, isProcessing = false) }
+                if (queued) pendingPhotos--
+                _uiState.update { it.copy(isCapturing = false, isProcessing = pendingPhotos > 0) }
                 showStatus("Capture failed: ${e.localizedMessage ?: "error"}")
             }
         }

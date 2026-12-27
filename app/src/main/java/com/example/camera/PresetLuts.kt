@@ -26,28 +26,16 @@ object PresetLuts {
             filter.grainAmount, filter.grainSize,
             filter.vignetteAmount, filter.vignetteMidpoint, filter.vignetteFeather,
         )
-        val workers = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
         val stripRows = 64
-        var failure: Throwable? = null
-        val threads = List(workers) { worker ->
-            Thread {
-                try {
-                    val pixels = IntArray(width * stripRows)
-                    var top = worker * stripRows
-                    while (top < height) {
-                        val rows = minOf(stripRows, height - top)
-                        synchronized(bitmap) { bitmap.getPixels(pixels, 0, width, 0, top, width, rows) }
-                        engine.apply(pixels, top, rows)
-                        synchronized(bitmap) { bitmap.setPixels(pixels, 0, width, 0, top, width, rows) }
-                        top += workers * stripRows
-                    }
-                } catch (t: Throwable) {
-                    failure = t
-                }
-            }.apply { start() }
+        Parallel.strips(height, stripRows) {
+            val pixels = IntArray(width * stripRows)
+            val process = { top: Int, rows: Int ->
+                synchronized(bitmap) { bitmap.getPixels(pixels, 0, width, 0, top, width, rows) }
+                engine.apply(pixels, top, rows)
+                synchronized(bitmap) { bitmap.setPixels(pixels, 0, width, 0, top, width, rows) }
+            }
+            process
         }
-        threads.forEach { it.join() }
-        failure?.let { throw it }
     }
 
     private const val PREVIEW_SHADER = """

@@ -9,6 +9,8 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.hardware.camera2.params.StreamConfigurationMap
@@ -22,6 +24,7 @@ import androidx.annotation.RequiresApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.Executor
 
@@ -166,8 +169,24 @@ object FullResCapture {
                     set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                     set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, exposureCompensation)
                 }
-                session.setRepeatingRequest(preview.build(), null, handler)
-                delay(900)
+                val settled = CompletableDeferred<Unit>()
+                var frames = 0
+                session.setRepeatingRequest(preview.build(), object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureCompleted(
+                        session: CameraCaptureSession,
+                        request: CaptureRequest,
+                        result: TotalCaptureResult,
+                    ) {
+                        val exposure = result.get(CaptureResult.CONTROL_AE_STATE)
+                        val focus = result.get(CaptureResult.CONTROL_AF_STATE)
+                        val exposed = exposure == CaptureResult.CONTROL_AE_STATE_CONVERGED ||
+                            exposure == CaptureResult.CONTROL_AE_STATE_FLASH_REQUIRED
+                        val focused = focus != CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN &&
+                            focus != CaptureResult.CONTROL_AF_STATE_INACTIVE
+                        if (++frames >= 6 && exposed && focused) settled.complete(Unit)
+                    }
+                }, handler)
+                withTimeoutOrNull(900) { settled.await() }
                 session.stopRepeating()
 
                 val still = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
