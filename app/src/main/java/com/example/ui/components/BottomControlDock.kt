@@ -3,6 +3,8 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,6 +71,7 @@ fun BottomControlDock(
     onSelectLighting: (LightingMode) -> Unit,
     onToggleFilters: () -> Unit,
     onToggleStyles: () -> Unit,
+    onTogglePro: () -> Unit,
     onCapture: () -> Unit,
     onSwitchCamera: () -> Unit,
     onOpenGallery: () -> Unit,
@@ -164,6 +167,7 @@ fun BottomControlDock(
         Row(
             modifier = Modifier
                 .liquidGlass(shape = RoundedCornerShape(22.dp))
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -194,6 +198,25 @@ fun BottomControlDock(
                         color = if (isSelected) LumaGoldBright else SilverText,
                     )
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 38.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (uiState.proMode) LumaGoldSoft else Color.Transparent)
+                    .clickable(role = Role.Tab, onClick = onTogglePro)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .testTag("mode_pro"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "PRO",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (uiState.proMode) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (uiState.proMode) LumaGoldBright else SilverText,
+                )
             }
         }
 

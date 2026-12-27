@@ -2,8 +2,10 @@ package com.example.camera
 
 import android.content.Context
 import android.hardware.camera2.CameraCaptureSession
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.util.Log
 import android.os.Build
@@ -13,7 +15,9 @@ import android.view.Display
 import android.view.Surface
 import android.hardware.display.DisplayManager
 import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.CaptureRequestOptions
 import androidx.camera.camera2.interop.Camera2Interop
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
@@ -30,29 +34,23 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.example.model.FlashModeOption
 import com.example.model.HardwareLens
+import com.example.model.ProCapabilities
+import com.example.model.ProSettings
 import com.example.model.ResolutionMode
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
  * Strictly photo-only CameraX 1.5.0 engine (zero VideoCapture).
- * Selects physical lenses, hands 24MP+ sensor modes to [FullResCapture], and handles
+ * Selects physical lenses, applies Pro manual controls, and handles
  * Always On torch, exposure compensation, and tap-to-focus.
  */
 class CameraEngine(private val context: Context) {
@@ -63,7 +61,6 @@ class CameraEngine(private val context: Context) {
     private var imageCaptureUseCase: ImageCapture? = null
     private val captureExecutor = Executors.newSingleThreadExecutor()
     private val cameraMutex = Mutex()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private data class BindRequest(
         val owner: LifecycleOwner,
@@ -78,8 +75,11 @@ class CameraEngine(private val context: Context) {
     private var zoomBase = 1f
     private var cameraZoom = 1f
     private var exposureIndex = 0
-    private var fullResTarget: FullResCapture.Target? = null
-    private val refusedTargets = mutableSetOf<FullResCapture.Target>()
+    private var proSettings = ProSettings()
+    private var proCapabilities = ProCapabilities()
+    // What automatic exposure last chose, to start manual control from
+    @Volatile private var meteredIso: Int? = null
+    @Volatile private var meteredShutter: Long? = null
 
     private val cameraManager: CameraManager?
         get() = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
@@ -94,6 +94,7 @@ class CameraEngine(private val context: Context) {
         val captureMegapixels: Float = 0f,
         /** The phone would not stream from the chosen physical lens, so zoom is used instead. */
         val physicalLensRefused: Boolean = false,
+        val pro: ProCapabilities = ProCapabilities(),
     )
 
     suspend fun initialize(): ProcessCameraProvider {
@@ -162,41 +163,32 @@ class CameraEngine(private val context: Context) {
         val displayRotation = context.getSystemService(DisplayManager::class.java)
             ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
 
-        // 12MP / 25MP. High-resolution sizes are hidden by CameraX unless explicitly allowed.
-        val strategy = when (if (physicalId != null) ResolutionMode.MP_12 else resolutionMode) {
-            ResolutionMode.MP_12 -> ResolutionStrategy(
-                Size(4000, 3000), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-            )
-            ResolutionMode.MP_25 -> ResolutionStrategy(
-                Size(5792, 4344), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-            )
-        }
+        // Always the camera's default size; the 2x option enlarges it afterwards
         val resolutionSelector = ResolutionSelector.Builder()
-            .setResolutionStrategy(strategy)
-            .setAllowedResolutionMode(
-                if (resolutionMode == ResolutionMode.MP_12 || physicalId != null) {
-                    ResolutionSelector.PREFER_CAPTURE_RATE_OVER_HIGHER_RESOLUTION
-                } else {
-                    ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE
-                }
+            .setResolutionStrategy(
+                ResolutionStrategy(Size(4000, 3000), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
             )
             .build()
 
         val previewBuilder = Preview.Builder()
             .setTargetRotation(displayRotation)
+        val previewExtender = Camera2Interop.Extender(previewBuilder)
         if (physicalId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Camera2Interop.Extender(previewBuilder)
-                .setPhysicalCameraId(physicalId)
-                .setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
-                    override fun onCaptureCompleted(
-                        session: CameraCaptureSession,
-                        captureRequest: CaptureRequest,
-                        result: TotalCaptureResult,
-                    ) {
-                        frames?.complete(Unit)
-                    }
-                })
+            previewExtender.setPhysicalCameraId(physicalId)
         }
+        previewExtender.setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(
+                session: CameraCaptureSession,
+                captureRequest: CaptureRequest,
+                result: TotalCaptureResult,
+            ) {
+                frames?.complete(Unit)
+                if (result.get(CaptureResult.CONTROL_AE_MODE) != CaptureRequest.CONTROL_AE_MODE_OFF) {
+                    result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { meteredIso = it }
+                    result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { meteredShutter = it }
+                }
+            }
+        })
         val preview = previewBuilder.build()
             .also { it.surfaceProvider = previewView.surfaceProvider }
 
@@ -263,13 +255,11 @@ class CameraEngine(private val context: Context) {
         cameraZoom = ((lens?.zoomRatio ?: 1f) / zoomBase).coerceIn(minZoom, maxZoom)
         camera.cameraControl.setZoomRatio(cameraZoom)
 
-        fullResTarget = if (resolutionMode == ResolutionMode.MP_25 && boundId != null) {
-            FullResCapture.targetFor(context, boundId, physicalId)?.takeIf { it !in refusedTargets }
-        } else {
-            null
-        }
-        val delivered = fullResTarget?.size ?: imageCapture.resolutionInfo?.resolution
-        val megapixels = delivered?.let { FullResCapture.area(it) / 1_000_000f } ?: 0f
+        val megapixels = imageCapture.resolutionInfo?.resolution
+            ?.let { it.width.toLong() * it.height / 1_000_000f } ?: 0f
+
+        proCapabilities = readProCapabilities(physicalId ?: boundId)
+        applyProSettings()
 
         applyTorchState(flashMode, isFrontCamera)
 
@@ -280,6 +270,7 @@ class CameraEngine(private val context: Context) {
             minZoomRatio = minZoom * zoomBase,
             maxZoomRatio = maxZoom * zoomBase,
             captureMegapixels = megapixels,
+            pro = proCapabilities,
             exposureMin = expRange.lower,
             exposureMax = expRange.upper,
             hasFlash = camera.cameraInfo.hasFlashUnit(),
@@ -333,6 +324,63 @@ class CameraEngine(private val context: Context) {
         camera.cameraControl.setZoomRatio(cameraZoom)
     }
 
+    private fun readProCapabilities(cameraId: String?): ProCapabilities {
+        val chars = cameraId?.let { id -> runCatching { cameraManager?.getCameraCharacteristics(id) }.getOrNull() }
+            ?: return ProCapabilities()
+        val manualSensor = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
+        val iso = chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+        val time = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+        val canFocus = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+            ?.contains(CameraCharacteristics.CONTROL_AF_MODE_OFF) == true
+        return ProCapabilities(
+            iso = if (manualSensor && iso != null) iso.lower..iso.upper else null,
+            shutterNanos = if (manualSensor && time != null) time.lower..time.upper else null,
+            minFocusDiopters = if (canFocus) {
+                chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+            } else {
+                0f
+            },
+            whiteBalanceModes = chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+                ?.filter { it != CameraCharacteristics.CONTROL_AWB_MODE_OFF }.orEmpty(),
+        )
+    }
+
+    fun setProSettings(settings: ProSettings) {
+        proSettings = settings
+        applyProSettings()
+    }
+
+    /** Applies to the viewfinder and the photo alike. Unsupported or automatic values are left out. */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun applyProSettings() {
+        val camera = activeCamera ?: return
+        val caps = proCapabilities
+        val settings = proSettings
+        val options = CaptureRequestOptions.Builder()
+        val isoRange = caps.iso
+        val timeRange = caps.shutterNanos
+        if (settings.manualExposure && isoRange != null && timeRange != null) {
+            val iso = (settings.iso ?: meteredIso ?: 100).coerceIn(isoRange.first, isoRange.last)
+            val time = (settings.shutterNanos ?: meteredShutter ?: 16_666_666L)
+                .coerceIn(timeRange.first, timeRange.last)
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, time)
+        }
+        val focus = settings.focusDiopters
+        if (focus != null && caps.minFocusDiopters > 0f) {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+            options.setCaptureRequestOption(
+                CaptureRequest.LENS_FOCUS_DISTANCE, focus.coerceIn(0f, caps.minFocusDiopters),
+            )
+        }
+        settings.whiteBalanceMode?.takeIf { it in caps.whiteBalanceModes }?.let {
+            options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, it)
+        }
+        Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options.build())
+    }
+
     fun setExposureCompensation(index: Int) {
         val camera = activeCamera ?: return
         val range = camera.cameraInfo.exposureState.exposureCompensationRange
@@ -353,49 +401,7 @@ class CameraEngine(private val context: Context) {
         camera.cameraControl.startFocusAndMetering(action)
     }
 
-    suspend fun captureTempPhoto(): File = cameraMutex.withLock {
-        captureFullResolution() ?: captureWithCameraX()
-    }
-
-    /** The big-sensor shot, or null to use the normal one. Only at the lens's own 1x. */
-    private suspend fun captureFullResolution(): File? = withContext(Dispatchers.Main) {
-        val target = fullResTarget
-        val request = lastRequest
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || target == null || request == null ||
-            abs(cameraZoom - 1f) > 0.05f
-        ) {
-            return@withContext null
-        }
-        val rotation = context.getSystemService(DisplayManager::class.java)
-            ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
-        val zoom = cameraZoom * zoomBase
-        val exposure = exposureIndex
-        cameraProvider?.unbindAll()
-        val file = try {
-            FullResCapture.capture(
-                context, target, rotation * 90,
-                flash = request.flashMode == FlashModeOption.ON,
-                exposureCompensation = exposure,
-            )
-        } catch (e: Exception) {
-            Log.w("CameraEngine", "Full resolution refused", e)
-            refusedTargets += target // don't retry on every shot
-            delay(600)
-            null
-        }
-        // Restart the viewfinder without holding up processing. This waits for the capture lock,
-        // so it runs right after the file is handed over and before any further shot.
-        scope.launch {
-            cameraMutex.withLock {
-                runCatching {
-                    bind(lastRequest ?: request)
-                    setZoomRatio(zoom)
-                    setExposureCompensation(exposure)
-                }.onFailure { Log.w("CameraEngine", "Viewfinder restart failed", it) }
-            }
-        }
-        file
-    }
+    suspend fun captureTempPhoto(): File = cameraMutex.withLock { captureWithCameraX() }
 
     private suspend fun captureWithCameraX(): File {
         val capture = imageCaptureUseCase
@@ -439,7 +445,6 @@ class CameraEngine(private val context: Context) {
             cameraProvider?.unbindAll()
         } catch (_: Exception) {
         }
-        scope.cancel()
         captureExecutor.shutdown()
     }
 }

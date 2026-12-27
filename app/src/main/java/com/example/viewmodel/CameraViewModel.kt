@@ -25,6 +25,7 @@ import com.example.model.CameraFilter
 import com.example.model.CameraUiState
 import com.example.model.ColorPalette
 import com.example.model.LightingMode
+import com.example.model.ProSettings
 import com.example.model.CapturedPhoto
 import com.example.model.FilterCategory
 import com.example.model.FlashModeOption
@@ -169,6 +170,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         exposureRangeMin = telemetry.exposureMin,
                         exposureRangeMax = telemetry.exposureMax,
                         captureMegapixels = telemetry.captureMegapixels,
+                        proCapabilities = telemetry.pro,
                     )
                 }
                 if (telemetry.physicalLensRefused) {
@@ -254,7 +256,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         rebindCurrentCamera()
         val label = when (mode) {
             ResolutionMode.MP_12 -> "Default sensor output"
-            ResolutionMode.MP_25 -> "25MP Output"
+            ResolutionMode.MP_25 -> "2× Output (enlarged)"
         }
         showStatus(label)
     }
@@ -371,6 +373,27 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    /** Opens the Pro panel; tapping again while it is open goes back to fully automatic. */
+    fun toggleProMode() {
+        val state = _uiState.value
+        if (state.proMode && state.activePanel == ActivePanel.PRO) {
+            exitProMode()
+        } else {
+            _uiState.update { it.copy(proMode = true, activePanel = ActivePanel.PRO) }
+        }
+    }
+
+    fun exitProMode() {
+        setProSettings(ProSettings())
+        _uiState.update { it.copy(proMode = false, activePanel = ActivePanel.NONE) }
+        showStatus("Pro off · automatic")
+    }
+
+    fun setProSettings(settings: ProSettings) {
+        _uiState.update { it.copy(pro = settings) }
+        cameraEngine.setProSettings(settings)
+    }
+
     fun togglePanel(panel: ActivePanel) {
         _uiState.update { state ->
             state.copy(activePanel = if (state.activePanel == panel) ActivePanel.NONE else panel)
@@ -431,6 +454,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         resolutionMode = state.resolutionMode,
                         processingProfile = state.processingProfile,
                         lighting = state.lighting,
+                        manualExposure = state.proMode && state.pro.manualExposure &&
+                            state.proCapabilities.manualExposure,
                         palette = state.palette,
                         filter = state.selectedFilter,
                         filterIntensity = state.filterIntensity,

@@ -119,7 +119,7 @@ fun PermissionScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    "25MP SUPERSAMPLED",
+                    "PRO CONTROLS",
                     "STUDIO LIGHT",
                     "CLASSIFIED FILTERS",
                     "HARDWARE LENSES",

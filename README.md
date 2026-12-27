@@ -1,5 +1,5 @@
 # Luma-Vault
-LumaVault is an Android camera app offering 25 MP output, a wide variety of colour and film filters, colour styles, and natural, studio and contour light modes.
+LumaVault is an Android camera app offering Pro manual controls, a 2× enlarged high-resolution option, a wide variety of colour and film filters, colour styles, and natural, studio and contour light modes.
 
 
 ## Download

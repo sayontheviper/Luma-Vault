@@ -59,7 +59,7 @@ import com.example.ui.theme.StatusEmerald
 
 /**
  * Clean translucent liquid glass top bar providing instant one-tap access to Flash/Always-On,
- * Aspect Ratio, Resolution (default / 25MP), Front Mirror toggle, and Settings.
+ * Aspect Ratio, Resolution (default / 2×), Front Mirror toggle, and Settings.
  */
 @Composable
 fun TopControlBar(
@@ -135,16 +135,20 @@ fun TopControlBar(
                 onClick = onToggleFramingPanel,
             )
 
-            // Resolution Pill (default / 25MP)
+            // Resolution Pill (default / 2×)
             GlassQuickLabelPill(
                 label = if (uiState.resolutionMode == ResolutionMode.MP_12 && uiState.captureMegapixels > 0f) {
                     String.format(java.util.Locale.US, "%.1fMP", uiState.captureMegapixels)
                 } else {
-                    uiState.resolutionMode.label
+                    if (uiState.resolutionMode == ResolutionMode.MP_25 && uiState.captureMegapixels > 0f) {
+                        String.format(java.util.Locale.US, "2× %.0fMP", uiState.captureMegapixels * 2f)
+                    } else {
+                        uiState.resolutionMode.label
+                    }
                 },
                 icon = Icons.Outlined.HighQuality,
                 active = uiState.resolutionMode == ResolutionMode.MP_25,
-                highlightDot = uiState.activeLensSupports50Mp && uiState.resolutionMode == ResolutionMode.MP_25,
+                highlightDot = false,
                 testTag = "resolution_button",
                 contentDesc = "Resolution ${uiState.resolutionMode.label}",
                 onClick = onCycleResolution,
@@ -247,7 +251,7 @@ private fun GlassQuickLabelPill(
 
 /**
  * Tiny floating optical telemetry badge beneath the top bar showing active lens focal length,
- * 25MP supersampled indicator, or Always-On Torch warning.
+ * output size, or Always-On Torch warning.
  */
 @Composable
 fun OpticalTelemetryRibbon(

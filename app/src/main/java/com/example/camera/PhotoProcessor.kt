@@ -57,9 +57,9 @@ import kotlin.math.sqrt
  * Handles:
  *  - EXIF orientation + front-camera Mirror / Normal toggle
  *  - Exact aspect ratio cropping
- *  - 50MP -> 25MP supersampling (or crisp high-res targeting)
- *  - Tonal curve & processing profiles (Natural / Crisp 25MP / Vivid / Film)
- *  - Fast strip-based unsharp mask sharpening for razor 25MP micro-contrast
+ *  - Default camera frame, or a 2x enlargement of it
+ *  - Tonal curve & processing profiles (Natural / Crisp / Vivid / Film)
+ *  - Fast strip-based unsharp mask sharpening for micro-contrast
  *  - Natural, studio and contour face lighting
  *  - Preset lookup table with vignette and grain
  *  - Optional Luma Vault optical watermark strip
@@ -75,6 +75,7 @@ class PhotoProcessor(private val context: Context) {
         val resolutionMode: ResolutionMode,
         val processingProfile: PhotoProcessingProfile,
         val lighting: LightingMode,
+        val manualExposure: Boolean = false,
         val palette: ColorPalette,
         val filter: CameraFilter,
         val filterIntensity: Float,
@@ -89,10 +90,9 @@ class PhotoProcessor(private val context: Context) {
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(request.rawFile.absolutePath, bounds)
-            val rawPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
 
             try {
-                render(request, rawPixels)
+                render(request)
             } catch (_: OutOfMemoryError) {
                 saveOriginal(request, bounds.outWidth, bounds.outHeight)
             }
@@ -114,13 +114,14 @@ class PhotoProcessor(private val context: Context) {
         ).copy(note = "original camera file, no effects (not enough memory to edit)")
     }
 
-    private fun render(request: ProcessRequest, rawPixels: Long): CapturedPhoto {
+    private fun render(request: ProcessRequest): CapturedPhoto {
             var note: String? = null
             // 1. Decode with safe memory ceiling
             val decoded = decodeOrientedBitmap(
                 file = request.rawFile,
                 mirrorHorizontally = request.isFrontCamera && request.mirrorFrontPhotos,
-                targetPixels = decodePixels(request),
+                // The camera's own frame as delivered
+                targetPixels = Long.MAX_VALUE / 200,
             )
 
             // 2. Crop to target aspect ratio
@@ -151,7 +152,7 @@ class PhotoProcessor(private val context: Context) {
             }
 
             // 3. Denoise, sharpen and tone at native resolution, before any resampling
-            enhance(working, request.processingProfile)
+            enhance(working, request.processingProfile, request.manualExposure)
 
             // 4. Face lighting
             if (search != null && faceCopy != null) {
@@ -164,15 +165,15 @@ class PhotoProcessor(private val context: Context) {
                 }
             }
 
-            // 5. Default keeps the camera's own pixels; 25MP is always delivered at 25MP
-            val pixels = working.width.toLong() * working.height
-            if (request.resolutionMode == ResolutionMode.MP_25 && abs(pixels - TARGET_PIXELS) > 100_000L) {
-                if (rawPixels < TARGET_PIXELS && note == null) {
-                    note = "phone gave the app ${String.format(Locale.US, "%.1f", rawPixels / 1_000_000f)}MP, enlarged"
+            // 5. The 2x option enlarges the camera's own frame to twice the megapixels
+            if (request.resolutionMode == ResolutionMode.MP_25) {
+                val pixels = working.width.toLong() * working.height
+                val target = min(pixels * 2, MAX_OUTPUT_PIXELS)
+                if (target > pixels + 100_000L) {
+                    val resized = resize(working, target)
+                    working.recycle()
+                    working = resized
                 }
-                val resized = resize(working, TARGET_PIXELS)
-                working.recycle()
-                working = resized
             }
 
             // 6a. Colour: your palette first, then the selected filter (same order as the preview)
@@ -223,22 +224,6 @@ class PhotoProcessor(private val context: Context) {
             return savedPhoto.copy(note = note)
     }
 
-    /** Enough pixels that the frame still holds the output size after the aspect crop. */
-    private fun decodePixels(request: ProcessRequest): Long {
-        // Default: take the frame as the camera delivers it
-        if (request.resolutionMode == ResolutionMode.MP_12) return Long.MAX_VALUE / 200
-        val output = TARGET_PIXELS
-        val option = request.aspectRatio
-        // Long side over short side of the requested frame
-        val ratio = if (option == AspectRatioOption.FULL) {
-            request.viewportRatio.takeIf { it > 0.1f }?.let { max(it, 1f / it) } ?: (16f / 9f)
-        } else {
-            max(option.ratioWidth, option.ratioHeight) / min(option.ratioWidth, option.ratioHeight)
-        }
-        val kept = min(ratio / (4f / 3f), (4f / 3f) / ratio).coerceIn(0.5f, 1f)
-        return (output / kept).toLong()
-    }
-
     private fun decodeOrientedBitmap(file: File, mirrorHorizontally: Boolean, targetPixels: Long): Bitmap {
         val exif = ExifInterface(file.absolutePath)
         val orientation = exif.getAttributeInt(
@@ -249,7 +234,7 @@ class PhotoProcessor(private val context: Context) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
 
-        // Respect device RAM ceiling while allowing true 25MP (~6000x4200) captures on capable devices
+        // Respect the device RAM ceiling
         val maxPixelsAllowed = computeMaxWorkingPixels()
         val rawPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
         // Scale while decoding to exactly the pixels needed. Power-of-two sampling would turn
@@ -345,14 +330,15 @@ class PhotoProcessor(private val context: Context) {
     }
 
     /** Tone curve plus noise-aware sharpening, in place, holding only three rows at a time. */
-    private fun enhance(bitmap: Bitmap, profile: PhotoProcessingProfile) {
+    private fun enhance(bitmap: Bitmap, profile: PhotoProcessingProfile, keepExposure: Boolean) {
         val w = bitmap.width
         val h = bitmap.height
         val thumb = Bitmap.createScaledBitmap(bitmap, 256, 256, true)
         val sample = IntArray(256 * 256)
         thumb.getPixels(sample, 0, 256, 0, 0, 256, 256)
         if (thumb !== bitmap) thumb.recycle()
-        val curve = ImageEnhance.toneCurve(sample)
+        // An exposure chosen by hand is left as shot: no auto brightening
+        val curve = if (keepExposure) IntArray(256) { it } else ImageEnhance.toneCurve(sample)
 
         val amount = when (profile) {
             PhotoProcessingProfile.NATURAL -> 0.35f
@@ -643,6 +629,6 @@ class PhotoProcessor(private val context: Context) {
     }
 
     private companion object {
-        const val TARGET_PIXELS = 25_000_000L
+        const val MAX_OUTPUT_PIXELS = 50_000_000L
     }
 }

@@ -65,6 +65,7 @@ import com.example.ui.components.BottomControlDock
 import com.example.ui.components.FilterDrawer
 import com.example.ui.components.FramingPanel
 import com.example.ui.components.OpticalTelemetryRibbon
+import com.example.ui.components.ProPanel
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.StylesPanel
 import com.example.ui.components.TopControlBar
@@ -361,6 +362,23 @@ fun CameraScreen(
                 }
 
                 this@Column.AnimatedVisibility(
+                    visible = uiState.activePanel == ActivePanel.PRO,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    ProPanel(
+                        settings = uiState.pro,
+                        capabilities = uiState.proCapabilities,
+                        exposureIndex = uiState.exposureCompensationIndex,
+                        exposureRange = uiState.exposureRangeMin..uiState.exposureRangeMax,
+                        onChange = viewModel::setProSettings,
+                        onExposureIndex = viewModel::setExposureCompensation,
+                        onClose = viewModel::closePanels,
+                        onExit = viewModel::exitProMode,
+                    )
+                }
+
+                this@Column.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.SETTINGS,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
@@ -390,6 +408,7 @@ fun CameraScreen(
                 onSelectLighting = viewModel::selectLighting,
                 onToggleFilters = { viewModel.togglePanel(ActivePanel.FILTERS) },
                 onToggleStyles = { viewModel.togglePanel(ActivePanel.PALETTE) },
+                onTogglePro = viewModel::toggleProMode,
                 onCapture = {
                     if (uiState.enableShutterHaptics) {
                         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)

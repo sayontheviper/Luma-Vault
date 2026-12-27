@@ -30,12 +30,12 @@ enum class FlashModeOption(val label: String) {
 
 enum class ResolutionMode(val label: String, val targetMegapixels: Float) {
     MP_12("DEFAULT", 12.5f),
-    MP_25("25MP", 25.0f),
+    MP_25("2×", 25.0f),
 }
 
 enum class PhotoProcessingProfile(val label: String, val subtitle: String) {
     NATURAL("Natural", "Balanced tone, minimal sharpening"),
-    CRISP_25MP("Crisp 25MP", "Supersampled edge clarity & micro-contrast"),
+    CRISP_25MP("Crisp", "Extra edge clarity & micro-contrast"),
     VIVID("Vivid", "Rich vibrance & punchy dynamic range"),
     FILM("Film", "Lifted matte shadows & organic warmth"),
 }
@@ -121,6 +121,7 @@ enum class ActivePanel {
     FRAMING,
     FILTERS,
     PALETTE,
+    PRO,
     SETTINGS,
 }
 
@@ -140,6 +141,9 @@ data class CameraUiState(
     val showHorizonLevel: Boolean = true,
     val captureMegapixels: Float = 0f,
     val addWatermark: Boolean = false,
+    val proMode: Boolean = false,
+    val pro: ProSettings = ProSettings(),
+    val proCapabilities: ProCapabilities = ProCapabilities(),
     val watermark: WatermarkConfig = WatermarkConfig(),
     val saveHeic: Boolean = false,
     val enableShutterHaptics: Boolean = true,
@@ -183,7 +187,11 @@ data class CameraUiState(
                 } else {
                     "Default"
                 }
-                ResolutionMode.MP_25 -> "25 MP"
+                ResolutionMode.MP_25 -> if (captureMegapixels > 0f) {
+                    String.format(java.util.Locale.US, "2× %.0f MP", captureMegapixels * 2f)
+                } else {
+                    "2×"
+                }
             }
         }
 }
