@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -31,3 +31,13 @@ jobs:
           name: luma-vault-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Publish the APK as a release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk luma-vault.apk
+          gh release create "build-${{ github.run_number }}" luma-vault.apk \
+            --target "$GITHUB_SHA" --latest \
+            --title "Luma Vault build ${{ github.run_number }}" \
+            --notes "Debug APK for testing. Uninstall any older build before installing."

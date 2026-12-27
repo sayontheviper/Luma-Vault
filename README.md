@@ -2,6 +2,12 @@
 LumaVault is an Android camera app offering 25 MP output, a wide variety of colour and film filters, and a fully customizable portrait mode.
 
 
+## Download
+
+**[Download the Android APK](https://github.com/sayontheviper/Luma-Vault/releases/latest/download/luma-vault.apk)** (Android 7.0 or newer)
+
+Open the file on your phone and allow installs from your browser if Android asks. This is a test (debug) build: uninstall any older version before installing a newer one.
+
 ## Run locally
 
 **Prerequisites:**  [Android Studio](https://developer.android.com/studio)
