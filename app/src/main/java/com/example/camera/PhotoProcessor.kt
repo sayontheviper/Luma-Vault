@@ -229,8 +229,8 @@ class PhotoProcessor(private val context: Context) {
         val ramGb = info.totalMem / 1_073_741_824.0
         return when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> 14_000_000L
-            ramGb >= 7.0 -> 52_000_000L
-            ramGb >= 5.0 -> 36_000_000L
+            ramGb >= 11.0 -> 110_000_000L
+            ramGb >= 5.0 -> 52_000_000L
             ramGb >= 3.3 -> 27_000_000L
             else -> 14_000_000L
         }
@@ -289,7 +289,7 @@ class PhotoProcessor(private val context: Context) {
 
         // Downsample 50MP+ cleanly to 25MP, or gently upscale to target HD 25MP only if heap allows
         if (abs(currentMp - clampedTargetMp) < 1.2f) return source
-        val scale = sqrt(clampedTargetMp / currentMp).coerceIn(0.45f, 1.5f)
+        val scale = sqrt(clampedTargetMp / currentMp).coerceIn(0.2f, 1.5f)
         val outW = (source.width * scale).roundToInt().coerceAtLeast(320)
         val outH = (source.height * scale).roundToInt().coerceAtLeast(320)
         return Bitmap.createScaledBitmap(source, outW, outH, true)

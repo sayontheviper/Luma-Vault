@@ -115,7 +115,7 @@ object HardwareLensDetector {
             val (size, pixelMp) = findMaxCaptureResolution(c)
             appendLine(
                 "id $id${if (id in listed) "" else " (hidden)"}: $facing, ${focal}mm (${computeEquiv35mm(c)}mm eq), " +
-                    "zoom $zoom, physical $physical, max JPEG ${size.width}x${size.height}, sensor ${pixelMp.roundToInt()}MP"
+                    "zoom $zoom, physical $physical, max JPEG ${size.width}x${size.height}, sensor ${pixelMp.roundToInt()}MP, full-res mode ${FullResCapture.sizeFor(context, id) ?: "not offered"}"
             )
         }
     }

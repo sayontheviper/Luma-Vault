@@ -20,6 +20,7 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.TorchState
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -30,6 +31,7 @@ import com.example.model.AuraLightState
 import com.example.model.FlashModeOption
 import com.example.model.HardwareLens
 import com.example.model.ResolutionMode
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import java.util.concurrent.Executors
@@ -49,6 +51,11 @@ class CameraEngine(private val context: Context) {
     private var previewUseCase: Preview? = null
     private var imageCaptureUseCase: ImageCapture? = null
     private var currentCamera2Id: String? = null
+    private var lastBind: (suspend () -> Unit)? = null
+    private var fullResSize: Size? = null
+    private var boundLens: HardwareLens? = null
+    private var flashSetting = FlashModeOption.OFF
+    private var lastAura = AuraLightState()
     private val captureExecutor = Executors.newSingleThreadExecutor()
 
     private val cameraManager: CameraManager?
@@ -131,18 +138,6 @@ class CameraEngine(private val context: Context) {
             .setJpegQuality(96)
             .setFlashMode(toCameraXFlashMode(flashMode))
 
-        // On API 31+, hint high-resolution sensor pixel mode for 50MP sensors when in 25MP or MAX mode
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            (resolutionMode == ResolutionMode.MP_25 || resolutionMode == ResolutionMode.MAX) &&
-            lens?.supportsHighRes50Mp == true
-        ) {
-            val extender = Camera2Interop.Extender(imageCaptureBuilder)
-            extender.setCaptureRequestOption(
-                CaptureRequest.SENSOR_PIXEL_MODE,
-                CaptureRequest.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION,
-            )
-        }
-
         // Apply optical quality defaults
         Camera2Interop.Extender(imageCaptureBuilder).apply {
             setCaptureRequestOption(
@@ -195,6 +190,13 @@ class CameraEngine(private val context: Context) {
             }
         }
 
+        lastBind = {
+            bindCamera(lifecycleOwner, previewView, lens, isFrontCamera, resolutionMode, flashSetting, lastAura)
+        }
+        boundLens = lens
+        flashSetting = flashMode
+        lastAura = auraState
+
         activeCamera = camera
         previewUseCase = preview
         imageCaptureUseCase = imageCapture
@@ -210,6 +212,13 @@ class CameraEngine(private val context: Context) {
         val maxZoom = zoomState?.maxZoomRatio ?: 8f
         if (lens != null) {
             camera.cameraControl.setZoomRatio(lens.bindZoomRatio.coerceIn(minZoom, maxZoom))
+        }
+
+        val id = currentCamera2Id
+        fullResSize = if (resolutionMode != ResolutionMode.MP_12 && id != null) {
+            FullResCapture.sizeFor(context, id)
+        } else {
+            null
         }
 
         // Apply Always On torch / Aura Light hardware state
@@ -254,6 +263,8 @@ class CameraEngine(private val context: Context) {
     }
 
     fun setFlashMode(mode: FlashModeOption, auraState: AuraLightState, isFrontCamera: Boolean) {
+        flashSetting = mode
+        lastAura = auraState
         imageCaptureUseCase?.flashMode = toCameraXFlashMode(mode)
         applyTorchState(mode, auraState, isFrontCamera)
     }
@@ -318,12 +329,15 @@ class CameraEngine(private val context: Context) {
     }
 
     suspend fun captureTempPhoto(): File {
-        val capture = imageCaptureUseCase
+        var capture = imageCaptureUseCase
             ?: throw IllegalStateException("Camera is not ready yet")
 
         val displayRotation = context.getSystemService(DisplayManager::class.java)
             ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
         capture.targetRotation = displayRotation
+
+        captureFullResolution(displayRotation)?.let { return it }
+        capture = imageCaptureUseCase ?: capture // rebinding replaces the use case
 
         val tempFile = File.createTempFile("luma_raw_", ".jpg", context.cacheDir)
         val outputOptions = ImageCapture.OutputFileOptions.Builder(tempFile).build()
@@ -344,6 +358,39 @@ class CameraEngine(private val context: Context) {
                 },
             )
         }
+    }
+
+    /** Uses the sensor's full-resolution mode when it has one; null means use the normal capture. */
+    private suspend fun captureFullResolution(displayRotation: Int): File? {
+        val size = fullResSize ?: return null
+        val id = currentCamera2Id ?: return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        // Zoomed shots and torch lighting stay on the normal path
+        val zoom = activeCamera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1f
+        val torchOn = activeCamera?.cameraInfo?.torchState?.value == TorchState.ON
+        if (kotlin.math.abs(zoom - 1f) > 0.02f || boundLens?.physicalCameraId != null || torchOn) return null
+
+        val exposure = activeCamera?.cameraInfo?.exposureState?.exposureCompensationIndex ?: 0
+        val rebind = lastBind
+        cameraProvider?.unbindAll()
+        var failed = false
+        val file = try {
+            FullResCapture.capture(
+                context, id, size, displayRotation * 90,
+                flash = flashSetting == FlashModeOption.ON,
+                exposureCompensation = exposure,
+            )
+        } catch (e: Exception) {
+            failed = true
+            null
+        }
+        rebind?.invoke()
+        activeCamera?.cameraControl?.setExposureCompensationIndex(exposure)
+        if (failed) {
+            fullResSize = null // this phone refused it; don't retry on every shot
+            delay(600)
+        }
+        return file
     }
 
     private fun toCameraXFlashMode(option: FlashModeOption): Int = when (option) {
