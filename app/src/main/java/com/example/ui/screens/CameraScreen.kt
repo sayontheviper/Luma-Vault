@@ -1,0 +1,413 @@
+package com.example.ui.screens
+
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.model.ActivePanel
+import com.example.model.CameraUiState
+import com.example.camera.PresetLuts
+import com.example.model.FilterCatalog
+import com.example.model.PortraitConfig
+import com.example.ui.components.AuraLightSheet
+import com.example.ui.components.AuraRingOverlay
+import com.example.ui.components.BottomControlDock
+import com.example.ui.components.FilterDrawer
+import com.example.ui.components.FramingPanel
+import com.example.ui.components.OpticalTelemetryRibbon
+import com.example.ui.components.PortraitPanel
+import com.example.ui.components.SettingsSheet
+import com.example.ui.components.TopControlBar
+import com.example.ui.components.ViewfinderOverlays
+import com.example.ui.components.liquidGlass
+import com.example.ui.theme.LumaGold
+import com.example.ui.theme.LumaGoldBright
+import com.example.ui.theme.ObsidianBlack
+import com.example.viewmodel.CameraViewModel
+
+@Composable
+fun CameraScreen(
+    uiState: CameraUiState,
+    viewModel: CameraViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val view = LocalView.current
+
+    var viewportRatio by remember { mutableFloatStateOf(9f / 16f) }
+    val previewView = remember {
+        PreviewView(context).apply {
+            // COMPATIBLE mode uses TextureView so live Android 12+ RenderEffect ColorMatrix filters
+            // render directly onto the real-time camera preview at 60fps!
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+
+    val shutterPulse = remember { Animatable(0f) }
+
+    LaunchedEffect(uiState.flashShutterPulse) {
+        if (uiState.flashShutterPulse > 0L) {
+            shutterPulse.snapTo(1f)
+            shutterPulse.animateTo(0f, animationSpec = tween(220))
+        }
+    }
+
+    LaunchedEffect(lifecycleOwner, previewView) {
+        viewModel.bindCamera(lifecycleOwner, previewView)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        viewModel.startHorizonSensor()
+        onDispose { viewModel.stopHorizonSensor() }
+    }
+
+    // Intercept system back when an overlay panel is open
+    BackHandler(enabled = uiState.activePanel != ActivePanel.NONE) {
+        viewModel.closePanels()
+    }
+
+    val hasActiveFilter = uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id &&
+        uiState.filterIntensity > 0.01f
+
+    // Real-time preview effect: full lookup table on Android 13+, approximate matrix on 12
+    val lutTable = remember(uiState.selectedFilter) {
+        if (uiState.selectedFilter.id == FilterCatalog.DEFAULT_FILTER.id) null
+        else runCatching { PresetLuts.load(context, uiState.selectedFilter) }.getOrNull()
+    }
+    val previewEffect = remember(lutTable, uiState.filterIntensity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !hasActiveFilter) {
+            null
+        } else {
+            val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lutTable != null) {
+                runCatching { PresetLuts.previewEffect(lutTable, uiState.filterIntensity) }.getOrNull()
+            } else {
+                null
+            }
+            (exact ?: AndroidRenderEffect.createColorFilterEffect(
+                ColorMatrixColorFilter(
+                    FilterCatalog.blendedMatrix(uiState.selectedFilter, uiState.filterIntensity)
+                )
+            )).asComposeRenderEffect()
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ObsidianBlack),
+    ) {
+        // 1. Live CameraX Preview Surface with real-time ColorMatrix filter preview
+        AndroidView(
+            factory = { previewView },
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        viewportRatio = size.width.toFloat() / size.height.toFloat()
+                    }
+                }
+                .graphicsLayer {
+                    renderEffect = previewEffect
+                }
+                .pointerInput(uiState.isCameraReady) {
+                    detectTransformGestures { _, _, zoom, _ ->
+                        if (zoom != 1f) {
+                            viewModel.setZoomRatio(uiState.currentZoomRatio * zoom)
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        if (uiState.activePanel != ActivePanel.NONE) {
+                            viewModel.closePanels()
+                        } else if (size.width > 0 && size.height > 0) {
+                            viewModel.onTapToFocus(
+                                normX = offset.x / size.width.toFloat(),
+                                normY = offset.y / size.height.toFloat(),
+                                absX = offset.x,
+                                absY = offset.y,
+                                previewView = previewView,
+                            )
+                        }
+                    }
+                },
+        )
+
+        // Subtle color-wash preview fallback for API 24-30 where RenderEffect isn't supported
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && hasActiveFilter) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Color(uiState.selectedFilter.swatchStartHex)
+                            .copy(alpha = (0.14f * uiState.filterIntensity).coerceIn(0f, 0.2f))
+                    )
+            )
+        }
+
+        // 2. Viewfinder Overlays (Aspect ratio crop mask, grids, horizon leveler, bokeh zone, focus reticle)
+        ViewfinderOverlays(
+            aspectRatio = uiState.aspectRatio,
+            gridStyle = uiState.gridStyle,
+            guideOrientation = uiState.guideOrientation,
+            showHorizonLevel = uiState.showHorizonLevel,
+            rollAngleDegrees = uiState.rollAngleDegrees,
+            mode = uiState.mode,
+            portraitConfig = uiState.portraitConfig,
+            focusX = uiState.focusPointX,
+            focusY = uiState.focusPointY,
+            showFocusReticle = uiState.showFocusReticle,
+            shutterPulseAlpha = shutterPulse.value,
+        )
+
+        // 3. Luminous Aura Fill Ring Overlay (front camera or non-Vivo software fill)
+        AuraRingOverlay(auraState = uiState.auraLight)
+
+        // 4. Floating Edge-to-Edge Liquid Glass Chrome
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            TopControlBar(
+                uiState = uiState,
+                onCycleFlash = viewModel::cycleFlashMode,
+                onToggleAuraSheet = { viewModel.togglePanel(ActivePanel.AURA_LIGHT) },
+                onToggleFramingPanel = { viewModel.togglePanel(ActivePanel.FRAMING) },
+                onCycleResolution = viewModel::cycleResolutionMode,
+                onToggleMirror = viewModel::toggleMirrorFrontPhotos,
+                onOpenSettings = { viewModel.togglePanel(ActivePanel.SETTINGS) },
+            )
+
+            OpticalTelemetryRibbon(uiState = uiState)
+
+            // Transient Liquid Glass Status Toast Pill
+            AnimatedVisibility(
+                visible = uiState.statusMessage != null,
+                enter = fadeIn() + slideInVertically { -it / 2 },
+                exit = fadeOut() + slideOutVertically { -it / 2 },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .liquidGlass(shape = RoundedCornerShape(18.dp), active = true)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = uiState.statusMessage.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LumaGoldBright,
+                    )
+                }
+            }
+
+            // Center flexible space (shows exposure trim chip if user tapped to focus)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = uiState.showFocusReticle && uiState.exposureRangeMax > uiState.exposureRangeMin,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .liquidGlass(shape = RoundedCornerShape(22.dp))
+                            .padding(horizontal = 10.dp, vertical = 2.dp)
+                            .widthIn(max = 170.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WbSunny,
+                            contentDescription = "Exposure",
+                            tint = LumaGoldBright,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Slider(
+                            value = uiState.exposureCompensationIndex.toFloat(),
+                            onValueChange = { viewModel.setExposureCompensation(it.toInt()) },
+                            valueRange = uiState.exposureRangeMin.toFloat()..uiState.exposureRangeMax.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = LumaGoldBright,
+                                activeTrackColor = LumaGold,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                            ),
+                        )
+                    }
+                }
+            }
+
+            // Expandable Liquid Glass Drawers (centered cleanly with max width for tablets)
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+            ) {
+                this@Column.AnimatedVisibility(
+                    visible = uiState.activePanel == ActivePanel.FRAMING,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    FramingPanel(
+                        aspectRatio = uiState.aspectRatio,
+                        gridStyle = uiState.gridStyle,
+                        guideOrientation = uiState.guideOrientation,
+                        showHorizonLevel = uiState.showHorizonLevel,
+                        onSelectAspectRatio = viewModel::setAspectRatio,
+                        onSelectGridStyle = viewModel::setGridStyle,
+                        onRotateGuide = viewModel::cycleGuideOrientation,
+                        onSetHorizonLevel = viewModel::setShowHorizonLevel,
+                        onClose = viewModel::closePanels,
+                    )
+                }
+
+                this@Column.AnimatedVisibility(
+                    visible = uiState.activePanel == ActivePanel.FILTERS,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    FilterDrawer(
+                        selectedCategory = uiState.selectedCategory,
+                        selectedFilter = uiState.selectedFilter,
+                        intensity = uiState.filterIntensity,
+                        onSelectCategory = viewModel::selectFilterCategory,
+                        onSelectFilter = viewModel::selectFilter,
+                        onIntensityChange = viewModel::setFilterIntensity,
+                        onClose = viewModel::closePanels,
+                    )
+                }
+
+                this@Column.AnimatedVisibility(
+                    visible = uiState.activePanel == ActivePanel.PORTRAIT,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    PortraitPanel(
+                        config = uiState.portraitConfig,
+                        onSelectBokehStyle = viewModel::setBokehStyle,
+                        onUpdateConfig = viewModel::updatePortraitConfig,
+                        onReset = { viewModel.updatePortraitConfig { PortraitConfig() } },
+                        onClose = viewModel::closePanels,
+                    )
+                }
+
+                this@Column.AnimatedVisibility(
+                    visible = uiState.activePanel == ActivePanel.AURA_LIGHT,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    AuraLightSheet(
+                        auraState = uiState.auraLight,
+                        isFrontCamera = uiState.isFrontCamera,
+                        onSetEnabled = viewModel::setAuraEnabled,
+                        onSetAlwaysOn = viewModel::setAuraAlwaysOn,
+                        onSetBrightness = viewModel::setAuraBrightness,
+                        onSetKelvin = viewModel::setAuraKelvin,
+                        onSetUseScreenRing = viewModel::setAuraScreenFillMode,
+                        onClose = viewModel::closePanels,
+                    )
+                }
+
+                this@Column.AnimatedVisibility(
+                    visible = uiState.activePanel == ActivePanel.SETTINGS,
+                    enter = fadeIn() + slideInVertically { it / 2 },
+                    exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    SettingsSheet(
+                        uiState = uiState,
+                        onToggleMirror = viewModel::toggleMirrorFrontPhotos,
+                        onSelectProfile = viewModel::setProcessingProfile,
+                        onSelectGrid = viewModel::setGridStyle,
+                        onSetHorizon = viewModel::setShowHorizonLevel,
+                        onSetWatermark = viewModel::setAddWatermark,
+                        onSetHaptics = viewModel::setEnableShutterHaptics,
+                        onClose = viewModel::closePanels,
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Primary Bottom Shutter Dock
+            BottomControlDock(
+                uiState = uiState,
+                onSelectLens = viewModel::selectLens,
+                onSelectMode = viewModel::selectMode,
+                onToggleFilters = { viewModel.togglePanel(ActivePanel.FILTERS) },
+                onTogglePortraitPanel = { viewModel.togglePanel(ActivePanel.PORTRAIT) },
+                onCapture = {
+                    if (uiState.enableShutterHaptics) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    }
+                    viewModel.capturePhoto(viewportRatio)
+                },
+                onSwitchCamera = viewModel::switchCameraFacing,
+                onOpenGallery = viewModel::openGallery,
+                modifier = Modifier.widthIn(max = 560.dp),
+            )
+        }
+    }
+}

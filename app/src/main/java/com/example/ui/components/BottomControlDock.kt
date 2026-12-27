@@ -1,0 +1,346 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Cameraswitch
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.model.ActivePanel
+import com.example.model.CameraMode
+import com.example.model.CameraUiState
+import com.example.model.FilterCatalog
+import com.example.model.HardwareLens
+import com.example.model.ResolutionMode
+import com.example.ui.theme.GlassBorderSubtle
+import com.example.ui.theme.IvoryWhite
+import com.example.ui.theme.LumaGold
+import com.example.ui.theme.LumaGoldBright
+import com.example.ui.theme.LumaGoldSoft
+import com.example.ui.theme.ObsidianBlack
+import com.example.ui.theme.SilverText
+
+/**
+ * Bottom translucent liquid glass control dock:
+ *  - Hardware lens switcher pills (0.6× / 1× / 2× / 3× per real device hardware)
+ *  - Quick Filter & Portrait Bokeh Studio buttons
+ *  - PHOTO / PORTRAIT mode switcher (strictly NO video mode)
+ *  - Gallery thumbnail, Signature Luma Vault Iris Shutter Button, Camera Flip button
+ */
+@Composable
+fun BottomControlDock(
+    uiState: CameraUiState,
+    onSelectLens: (HardwareLens) -> Unit,
+    onSelectMode: (CameraMode) -> Unit,
+    onToggleFilters: () -> Unit,
+    onTogglePortraitPanel: () -> Unit,
+    onCapture: () -> Unit,
+    onSwitchCamera: () -> Unit,
+    onOpenGallery: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val lenses = uiState.activeLensesForFacing
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // Row 1: Hardware Lens Switcher + Filter / Bokeh Studio shortcut pills
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Filter quick button
+            DockShortcutPill(
+                label = if (uiState.selectedFilter.id == FilterCatalog.DEFAULT_FILTER.id) {
+                    "Filters"
+                } else {
+                    uiState.selectedFilter.name
+                },
+                icon = Icons.Outlined.AutoAwesome,
+                active = uiState.activePanel == ActivePanel.FILTERS ||
+                    uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id,
+                testTag = "dock_filters_button",
+                onClick = onToggleFilters,
+            )
+
+            // Hardware Lens Selector Pill Group
+            if (lenses.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .liquidGlass(shape = RoundedCornerShape(26.dp))
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    lenses.forEach { lens ->
+                        val isSelected = uiState.activeLens?.displayLabel == lens.displayLabel &&
+                            uiState.activeLens.isFrontFacing == lens.isFrontFacing
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) LumaGoldSoft else Color.Transparent)
+                                .border(
+                                    width = if (isSelected) 1.dp else 0.dp,
+                                    color = if (isSelected) LumaGoldBright else Color.Transparent,
+                                    shape = CircleShape,
+                                )
+                                .clickable(
+                                    role = Role.Button,
+                                    onClick = { onSelectLens(lens) },
+                                    indication = ripple(bounded = true, color = LumaGoldBright),
+                                    interactionSource = null,
+                                )
+                                .testTag("lens_${lens.displayLabel}")
+                                .semantics {
+                                    contentDescription = "Lens ${lens.displayLabel} ${lens.equiv35mm}mm"
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = lens.displayLabel,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                ),
+                                color = if (isSelected) LumaGoldBright else IvoryWhite,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bokeh Studio shortcut (auto-switches to Portrait if tapped)
+            DockShortcutPill(
+                label = "f/${String.format(java.util.Locale.US, "%.1f", uiState.portraitConfig.apertureFStop)}",
+                icon = Icons.Outlined.BlurOn,
+                active = uiState.activePanel == ActivePanel.PORTRAIT || uiState.mode == CameraMode.PORTRAIT,
+                testTag = "dock_bokeh_button",
+                onClick = {
+                    if (uiState.mode != CameraMode.PORTRAIT) {
+                        onSelectMode(CameraMode.PORTRAIT)
+                    }
+                    onTogglePortraitPanel()
+                },
+            )
+        }
+
+        // Row 2: Strictly PHOTO / PORTRAIT mode switcher (No video mode)
+        Row(
+            modifier = Modifier
+                .liquidGlass(shape = RoundedCornerShape(22.dp))
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            CameraMode.entries.forEach { mode ->
+                val isSelected = mode == uiState.mode
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 38.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(if (isSelected) LumaGoldSoft else Color.Transparent)
+                        .clickable(
+                            role = Role.Tab,
+                            onClick = { onSelectMode(mode) },
+                            indication = ripple(color = LumaGoldBright),
+                            interactionSource = null,
+                        )
+                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .testTag("mode_${mode.name.lowercase()}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        ),
+                        color = if (isSelected) LumaGoldBright else SilverText,
+                    )
+                }
+            }
+        }
+
+        // Row 3: Gallery Thumbnail · Signature Iris Shutter · Flip Camera
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Gallery Vault Thumbnail
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .liquidGlass(shape = RoundedCornerShape(16.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClick = onOpenGallery,
+                        indication = ripple(color = LumaGoldBright),
+                        interactionSource = null,
+                    )
+                    .testTag("open_gallery_button")
+                    .semantics { contentDescription = "Open Luma Vault Gallery" },
+                contentAlignment = Alignment.Center,
+            ) {
+                val last = uiState.lastCapturedPhoto
+                if (last != null) {
+                    AsyncImage(
+                        model = last.uri,
+                        contentDescription = "Latest Photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = null,
+                        tint = IvoryWhite.copy(alpha = 0.8f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                if (uiState.isProcessing) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .background(ObsidianBlack.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            color = LumaGoldBright,
+                            strokeWidth = 2.2.dp,
+                        )
+                    }
+                }
+            }
+
+            // Signature Luma Vault Iris Shutter Button
+            LumaIrisShutterButton(
+                isCapturing = uiState.isCapturing,
+                isPortraitMode = uiState.mode == CameraMode.PORTRAIT,
+                is25MpActive = uiState.resolutionMode == ResolutionMode.MP_25,
+                onClick = onCapture,
+            )
+
+            // Front / Rear Camera Switcher
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .liquidGlass(
+                        shape = CircleShape,
+                        active = uiState.isFrontCamera,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                IconButton(
+                    onClick = onSwitchCamera,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .testTag("switch_camera_button")
+                        .semantics {
+                            contentDescription = if (uiState.isFrontCamera) "Switch to Rear Camera" else "Switch to Front Camera"
+                        },
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Cameraswitch,
+                        contentDescription = null,
+                        tint = if (uiState.isFrontCamera) LumaGoldBright else IvoryWhite,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockShortcutPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    active: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
+            .liquidGlass(
+                shape = RoundedCornerShape(22.dp),
+                active = active,
+            )
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+                indication = ripple(color = LumaGoldBright),
+                interactionSource = null,
+            )
+            .padding(horizontal = 11.dp, vertical = 8.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (active) LumaGoldBright else IvoryWhite,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (active) LumaGoldBright else IvoryWhite,
+                maxLines = 1,
+            )
+        }
+    }
+}
