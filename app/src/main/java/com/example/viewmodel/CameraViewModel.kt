@@ -85,6 +85,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     guideOrientation = prefs.guideOrientation,
                     showHorizonLevel = prefs.showHorizonLevel,
                     addWatermark = prefs.addWatermark,
+                    watermark = prefs.watermark,
                     saveHeic = prefs.saveHeic,
                     enableShutterHaptics = prefs.enableShutterHaptics,
                     rearLenses = lensInfo.rearLenses,
@@ -312,6 +313,24 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { preferences.setSaveHeic(enabled) }
     }
 
+    fun setWatermark(config: com.example.model.WatermarkConfig) {
+        _uiState.update { it.copy(watermark = config) }
+        viewModelScope.launch { preferences.setWatermark(config) }
+    }
+
+    fun importWatermarkImage(uri: android.net.Uri) {
+        viewModelScope.launch {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.example.camera.Watermark.importImage(appContext, uri)
+            }
+            if (ok) {
+                setWatermark(_uiState.value.watermark.copy(imageStamp = System.currentTimeMillis()))
+            } else {
+                showStatus("Couldn't use that image (PNG under 12 MB)")
+            }
+        }
+    }
+
     fun setAddWatermark(enabled: Boolean) {
         _uiState.update { it.copy(addWatermark = enabled) }
         viewModelScope.launch { preferences.setAddWatermark(enabled) }
@@ -416,6 +435,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         filterIntensity = state.filterIntensity,
                         activeLens = state.activeLens,
                         addWatermark = state.addWatermark,
+                        watermark = state.watermark,
                         saveHeic = state.saveHeic,
                         viewportRatio = viewportRatio,
                     )

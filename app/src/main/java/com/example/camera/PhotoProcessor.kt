@@ -35,6 +35,8 @@ import com.example.model.HardwareLens
 import com.example.model.PhotoProcessingProfile
 import com.example.model.PortraitConfig
 import com.example.model.ResolutionMode
+import com.example.model.WatermarkConfig
+import com.example.model.WatermarkStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -82,6 +84,7 @@ class PhotoProcessor(private val context: Context) {
         val filterIntensity: Float,
         val activeLens: HardwareLens?,
         val addWatermark: Boolean,
+        val watermark: WatermarkConfig = WatermarkConfig(),
         val saveHeic: Boolean,
         val viewportRatio: Float, // screen width/height for FULL ratio mode
     )
@@ -177,7 +180,12 @@ class PhotoProcessor(private val context: Context) {
             applyPaletteAndFilter(working, request)
 
             // 6. Optional crisp watermark band
-            if (request.addWatermark) {
+            if (request.addWatermark && request.watermark.style != WatermarkStyle.FRAME) {
+                if (!working.isMutable) {
+                    working = working.copy(Bitmap.Config.ARGB_8888, true).also { working.recycle() }
+                }
+                Watermark.draw(context, working, request.watermark)
+            } else if (request.addWatermark) {
                 val watermarked = applyOpticalWatermark(working, request)
                 if (watermarked !== working) working.recycle()
                 working = watermarked
@@ -657,11 +665,13 @@ class PhotoProcessor(private val context: Context) {
             isFakeBoldText = true
             letterSpacing = 0.08f
         }
-        canvas.drawText("LUMA VAULT", pad, textY, brandPaint)
+        canvas.drawText(request.watermark.name.trim().ifEmpty { "LUMA VAULT" }, pad, textY, brandPaint)
 
         val lens = request.activeLens
         val mp = String.format(Locale.US, "%.1fMP", (source.width.toLong() * source.height.toLong()) / 1_000_000f)
+        val stamp = Watermark.stamp(request.watermark, Date())
         val infoText = buildString {
+            if (stamp.isNotEmpty()) append("$stamp  ·  ")
             if (lens != null) append("${lens.equiv35mm}mm  f/${String.format(Locale.US, "%.1f", lens.apertureFStop)}  ")
             append(mp)
             if (request.mode == CameraMode.PORTRAIT) append("  ·  ${request.portraitConfig.bokehStyle.label}")
@@ -673,6 +683,10 @@ class PhotoProcessor(private val context: Context) {
             textAlign = Paint.Align.RIGHT
             letterSpacing = 0.04f
         }
+        // Shrink the details if a long name leaves too little room
+        val room = out.width - pad * 3 - brandPaint.measureText(request.watermark.name.trim().ifEmpty { "LUMA VAULT" })
+        val needed = infoPaint.measureText(infoText)
+        if (needed > room && room > 0) infoPaint.textSize *= room / needed
         canvas.drawText(infoText, out.width - pad, textY, infoPaint)
         return out
     }

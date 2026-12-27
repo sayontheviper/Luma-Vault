@@ -152,6 +152,7 @@ data class CameraUiState(
     val guideOrientation: Int = 0, // 0..3 quadrant rotation/flip for Spiral & Triangle guides
     val showHorizonLevel: Boolean = true,
     val addWatermark: Boolean = false,
+    val watermark: WatermarkConfig = WatermarkConfig(),
     val saveHeic: Boolean = false,
     val enableShutterHaptics: Boolean = true,
     val exposureCompensationIndex: Int = 0,

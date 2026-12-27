@@ -70,6 +70,8 @@ fun SettingsSheet(
     onSelectGrid: (GridOverlayStyle) -> Unit,
     onSetHorizon: (Boolean) -> Unit,
     onSetWatermark: (Boolean) -> Unit,
+    onChangeWatermark: (com.example.model.WatermarkConfig) -> Unit,
+    onPickWatermarkImage: (android.net.Uri) -> Unit,
     onSetHeic: (Boolean) -> Unit,
     onSetHaptics: (Boolean) -> Unit,
     onClose: () -> Unit,
@@ -250,12 +252,15 @@ fun SettingsSheet(
                 onCheckedChange = onSetHorizon,
             )
             SettingsSwitchTile(
-                title = "Luma Vault Optical Frame",
-                subtitle = "Subtle EXIF footer displaying lens, f-stop & MP",
+                title = "Watermark",
+                subtitle = "Name, date and time, or your own PNG image",
                 checked = uiState.addWatermark,
                 testTag = "settings_watermark_switch",
                 onCheckedChange = onSetWatermark,
             )
+            if (uiState.addWatermark) {
+                WatermarkOptions(uiState.watermark, onChangeWatermark, onPickWatermarkImage)
+            }
             // Only offered when this phone can encode HEIC
             if (HeifEncoder.isSupported) {
                 SettingsSwitchTile(

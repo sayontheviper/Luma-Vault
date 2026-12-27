@@ -1,5 +1,8 @@
 package com.example.data
 
+import com.example.model.WatermarkStyle
+import com.example.model.WatermarkPosition
+import com.example.model.WatermarkConfig
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -28,6 +31,7 @@ data class StoredCameraPrefs(
     val guideOrientation: Int = 0,
     val showHorizonLevel: Boolean = true,
     val addWatermark: Boolean = false,
+    val watermark: WatermarkConfig = WatermarkConfig(),
     val saveHeic: Boolean = false,
     val enableShutterHaptics: Boolean = true,
 )
@@ -44,6 +48,13 @@ class CameraPreferences(private val context: Context) {
         val GUIDE_ORIENTATION = intPreferencesKey("guide_orientation")
         val HORIZON = booleanPreferencesKey("show_horizon_level")
         val WATERMARK = booleanPreferencesKey("add_watermark")
+        val WM_STYLE = stringPreferencesKey("watermark_style")
+        val WM_NAME = stringPreferencesKey("watermark_name")
+        val WM_DATE = booleanPreferencesKey("watermark_date")
+        val WM_TIME = booleanPreferencesKey("watermark_time")
+        val WM_POSITION = stringPreferencesKey("watermark_position")
+        val WM_SCALE = stringPreferencesKey("watermark_scale")
+        val WM_IMAGE = stringPreferencesKey("watermark_image_stamp")
         val HEIC = booleanPreferencesKey("save_heic")
         val HAPTICS = booleanPreferencesKey("enable_shutter_haptics")
     }
@@ -69,6 +80,16 @@ class CameraPreferences(private val context: Context) {
             guideOrientation = (prefs[Keys.GUIDE_ORIENTATION] ?: 0).coerceIn(0, 3),
             showHorizonLevel = prefs[Keys.HORIZON] ?: true,
             addWatermark = prefs[Keys.WATERMARK] ?: false,
+            watermark = WatermarkConfig(
+                style = WatermarkStyle.entries.firstOrNull { it.name == prefs[Keys.WM_STYLE] } ?: WatermarkStyle.FRAME,
+                name = prefs[Keys.WM_NAME] ?: "",
+                showDate = prefs[Keys.WM_DATE] ?: true,
+                showTime = prefs[Keys.WM_TIME] ?: false,
+                position = WatermarkPosition.entries.firstOrNull { it.name == prefs[Keys.WM_POSITION] }
+                    ?: WatermarkPosition.RIGHT,
+                scale = prefs[Keys.WM_SCALE]?.toFloatOrNull()?.coerceIn(0.6f, 1.8f) ?: 1f,
+                imageStamp = prefs[Keys.WM_IMAGE]?.toLongOrNull() ?: 0L,
+            ),
             saveHeic = prefs[Keys.HEIC] ?: false,
             enableShutterHaptics = prefs[Keys.HAPTICS] ?: true,
         )
@@ -114,6 +135,18 @@ class CameraPreferences(private val context: Context) {
 
     suspend fun setAddWatermark(enabled: Boolean) {
         context.lumaDataStore.edit { it[Keys.WATERMARK] = enabled }
+    }
+
+    suspend fun setWatermark(config: WatermarkConfig) {
+        context.lumaDataStore.edit {
+            it[Keys.WM_STYLE] = config.style.name
+            it[Keys.WM_NAME] = config.name
+            it[Keys.WM_DATE] = config.showDate
+            it[Keys.WM_TIME] = config.showTime
+            it[Keys.WM_POSITION] = config.position.name
+            it[Keys.WM_SCALE] = config.scale.toString()
+            it[Keys.WM_IMAGE] = config.imageStamp.toString()
+        }
     }
 
     suspend fun setEnableShutterHaptics(enabled: Boolean) {

@@ -383,6 +383,8 @@ fun CameraScreen(
                         onSelectGrid = viewModel::setGridStyle,
                         onSetHorizon = viewModel::setShowHorizonLevel,
                         onSetWatermark = viewModel::setAddWatermark,
+                        onChangeWatermark = viewModel::setWatermark,
+                        onPickWatermarkImage = viewModel::importWatermarkImage,
                         onSetHeic = viewModel::setSaveHeic,
                         onSetHaptics = viewModel::setEnableShutterHaptics,
                         onClose = viewModel::closePanels,
