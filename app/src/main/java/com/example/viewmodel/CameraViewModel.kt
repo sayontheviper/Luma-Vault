@@ -89,7 +89,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     rearLenses = lensInfo.rearLenses,
                     frontLenses = lensInfo.frontLenses,
                     activeLens = defaultRear,
-                    currentZoomRatio = defaultRear?.zoomRatio ?: 1f,
+                    currentZoomRatio = defaultRear?.bindZoomRatio ?: 1f,
                     auraLight = state.auraLight.copy(
                         hardwareInfo = auraInfo,
                         kelvinTemperature = prefs.auraKelvin,
@@ -97,6 +97,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     ),
                 )
             }
+
+            // The preview may have bound before lens detection finished
+            rebindCurrentCamera()
 
             // 3. Load recent photos saved inside DCIM/LumaVault
             refreshGallery()
@@ -203,7 +206,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             state.copy(
                 isFrontCamera = nextFront,
                 activeLens = nextLens,
-                currentZoomRatio = nextLens?.zoomRatio ?: 1f,
+                currentZoomRatio = nextLens?.bindZoomRatio ?: 1f,
                 auraLight = nextAura,
                 exposureCompensationIndex = 0,
             )
@@ -219,16 +222,17 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
     fun selectLens(lens: HardwareLens) {
         val current = _uiState.value.activeLens
-        _uiState.update { it.copy(activeLens = lens, currentZoomRatio = lens.zoomRatio) }
+        _uiState.update { it.copy(activeLens = lens, currentZoomRatio = lens.bindZoomRatio) }
         val needsFullRebind = current == null ||
             current.id != lens.id ||
+            current.physicalCameraId != lens.physicalCameraId ||
             current.isFrontFacing != lens.isFrontFacing ||
             current.supportsHighRes50Mp != lens.supportsHighRes50Mp
 
         if (needsFullRebind) {
             rebindCurrentCamera()
         } else {
-            cameraEngine.setZoomRatio(lens.zoomRatio)
+            cameraEngine.setZoomRatio(lens.bindZoomRatio)
         }
         showStatus("${lens.displayLabel} · ${lens.equiv35mm}mm")
     }

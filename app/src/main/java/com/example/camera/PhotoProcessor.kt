@@ -1,5 +1,6 @@
 package com.example.camera
 
+import android.app.ActivityManager
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -82,10 +83,28 @@ class PhotoProcessor(private val context: Context) {
 
     suspend fun processAndSave(request: ProcessRequest): CapturedPhoto = withContext(Dispatchers.Default) {
         try {
+            var ceiling = computeMaxWorkingPixels()
+            var saved: CapturedPhoto? = null
+            while (saved == null) {
+                try {
+                    saved = renderAndSave(request, ceiling)
+                } catch (e: OutOfMemoryError) {
+                    if (ceiling <= 12_000_000L) throw IllegalStateException("Not enough memory for this photo", e)
+                    ceiling = ceiling * 2 / 3
+                }
+            }
+            saved
+        } finally {
+            request.rawFile.delete()
+        }
+    }
+
+    private fun renderAndSave(request: ProcessRequest, maxPixels: Long): CapturedPhoto {
             // 1. Decode with safe memory ceiling
             val decoded = decodeOrientedBitmap(
                 file = request.rawFile,
                 mirrorHorizontally = request.isFrontCamera && request.mirrorFrontPhotos,
+                maxPixels = maxPixels,
             )
 
             // 2. Crop to target aspect ratio
@@ -97,7 +116,7 @@ class PhotoProcessor(private val context: Context) {
             if (cropped !== decoded) decoded.recycle()
 
             // 3. Apply 25MP / 12MP / MAX resolution scaling (supersampled from 50MP+ when available)
-            val resolved = applyResolutionTarget(cropped, request.resolutionMode)
+            val resolved = applyResolutionTarget(cropped, request.resolutionMode, maxPixels)
             if (resolved !== cropped) cropped.recycle()
 
             var working = resolved
@@ -148,13 +167,10 @@ class PhotoProcessor(private val context: Context) {
             val savedPhoto = saveToMediaStore(processedTemp, fileName, finalWidth, finalHeight, request)
             processedTemp.delete()
 
-            savedPhoto
-        } finally {
-            request.rawFile.delete()
-        }
+            return savedPhoto
     }
 
-    private fun decodeOrientedBitmap(file: File, mirrorHorizontally: Boolean): Bitmap {
+    private fun decodeOrientedBitmap(file: File, mirrorHorizontally: Boolean, maxPixels: Long): Bitmap {
         val exif = ExifInterface(file.absolutePath)
         val orientation = exif.getAttributeInt(
             ExifInterface.TAG_ORIENTATION,
@@ -164,20 +180,19 @@ class PhotoProcessor(private val context: Context) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
 
-        // Respect device RAM ceiling while allowing true 25MP (~6000x4200) captures on capable devices
-        val maxPixelsAllowed = computeMaxWorkingPixels()
+        // Scale to exactly the memory ceiling (power-of-two sampling would halve a 50MP frame to 12.5MP)
         val rawPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
-        var inSampleSize = 1
-        while (rawPixels / (inSampleSize.toLong() * inSampleSize.toLong()) > maxPixelsAllowed) {
-            inSampleSize *= 2
-        }
-
         val decodeOpts = BitmapFactory.Options().apply {
-            this.inSampleSize = inSampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
+            if (rawPixels > maxPixels) {
+                inScaled = true
+                inDensity = 10_000
+                inTargetDensity = (10_000 * sqrt(maxPixels.toDouble() / rawPixels)).toInt()
+            }
         }
         val rawBitmap = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
             ?: throw IllegalStateException("Failed to decode captured frame")
+        rawBitmap.density = Bitmap.DENSITY_NONE
 
         val matrix = Matrix()
         when (orientation) {
@@ -204,13 +219,17 @@ class PhotoProcessor(private val context: Context) {
         return rotated
     }
 
+    /** Bitmaps live in native memory (Android 8+), so size the ceiling from device RAM. */
     private fun computeMaxWorkingPixels(): Long {
-        val maxHeapMb = Runtime.getRuntime().maxMemory() / (1024L * 1024L)
+        val info = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        val ramGb = info.totalMem / 1_073_741_824.0
         return when {
-            maxHeapMb >= 512L -> 26_500_000L // supports full ~25MP supersampled canvas
-            maxHeapMb >= 384L -> 20_000_000L
-            maxHeapMb >= 256L -> 14_000_000L
-            else -> 9_000_000L
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> 14_000_000L
+            ramGb >= 7.0 -> 52_000_000L
+            ramGb >= 5.0 -> 36_000_000L
+            ramGb >= 3.3 -> 27_000_000L
+            else -> 14_000_000L
         }
     }
 
@@ -254,7 +273,7 @@ class PhotoProcessor(private val context: Context) {
         return Bitmap.createBitmap(source, x, y, cropW, cropH)
     }
 
-    private fun applyResolutionTarget(source: Bitmap, mode: ResolutionMode): Bitmap {
+    private fun applyResolutionTarget(source: Bitmap, mode: ResolutionMode, maxPixels: Long): Bitmap {
         val currentMp = (source.width.toLong() * source.height.toLong()) / 1_000_000f
         val targetMp = when (mode) {
             ResolutionMode.MP_12 -> 12.0f
@@ -262,7 +281,7 @@ class PhotoProcessor(private val context: Context) {
             ResolutionMode.MAX -> return source
         }
 
-        val maxAllowedMp = computeMaxWorkingPixels() / 1_000_000f
+        val maxAllowedMp = maxPixels / 1_000_000f
         val clampedTargetMp = min(targetMp, maxAllowedMp)
 
         // Downsample 50MP+ cleanly to 25MP, or gently upscale to target HD 25MP only if heap allows

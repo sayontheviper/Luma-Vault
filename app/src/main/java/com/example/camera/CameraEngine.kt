@@ -109,6 +109,8 @@ class CameraEngine(private val context: Context) {
         }
 
         val resolutionSelector = ResolutionSelector.Builder()
+            // Without this CameraX hides the high-resolution (50MP class) JPEG sizes
+            .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
             .setResolutionStrategy(
                 ResolutionStrategy(
                     targetSize,
@@ -161,7 +163,7 @@ class CameraEngine(private val context: Context) {
 
         val selector = buildCameraSelector(lens, isFrontCamera)
 
-        val camera = try {
+        var camera = try {
             provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
         } catch (_: Exception) {
             // Fallback to default facing selector if specific cameraId binding isn't allowed
@@ -171,6 +173,26 @@ class CameraEngine(private val context: Context) {
                 CameraSelector.DEFAULT_BACK_CAMERA
             }
             provider.bindToLifecycle(lifecycleOwner, fallback, preview, imageCapture)
+        }
+
+        // A physical lens outside the logical camera's zoom range has to be requested directly
+        val physicalId = lens?.physicalCameraId
+        val range = camera.cameraInfo.zoomState.value
+        if (lens != null && physicalId != null && range != null &&
+            (lens.zoomRatio < range.minZoomRatio - 0.05f || lens.zoomRatio > range.maxZoomRatio + 0.05f)
+        ) {
+            val physical = CameraSelector.Builder()
+                .requireLensFacing(
+                    if (isFrontCamera) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                )
+                .setPhysicalCameraId(physicalId)
+                .build()
+            provider.unbindAll()
+            camera = try {
+                provider.bindToLifecycle(lifecycleOwner, physical, preview, imageCapture)
+            } catch (_: Exception) {
+                provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
+            }
         }
 
         activeCamera = camera
@@ -187,7 +209,7 @@ class CameraEngine(private val context: Context) {
         val minZoom = zoomState?.minZoomRatio ?: 1f
         val maxZoom = zoomState?.maxZoomRatio ?: 8f
         if (lens != null) {
-            camera.cameraControl.setZoomRatio(lens.zoomRatio.coerceIn(minZoom, maxZoom))
+            camera.cameraControl.setZoomRatio(lens.bindZoomRatio.coerceIn(minZoom, maxZoom))
         }
 
         // Apply Always On torch / Aura Light hardware state

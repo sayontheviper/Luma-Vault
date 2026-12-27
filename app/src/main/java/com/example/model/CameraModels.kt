@@ -117,7 +117,11 @@ data class HardwareLens(
     val supportsHighRes50Mp: Boolean,
     val isLogicalCamera: Boolean,
     val hasHardwareFlash: Boolean,
-)
+    /** Set for a separate (non-logical) camera, which must not be digitally zoomed to its ratio. */
+    val bindZoomOverride: Float? = null,
+) {
+    val bindZoomRatio: Float get() = bindZoomOverride ?: zoomRatio
+}
 
 data class AuraLightHardwareInfo(
     val isVivoOrIqooDevice: Boolean = false,

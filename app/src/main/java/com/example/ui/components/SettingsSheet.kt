@@ -1,5 +1,14 @@
 package com.example.ui.components
 
+import com.example.camera.HardwareLensDetector
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -131,6 +140,23 @@ fun SettingsSheet(
                 .padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Lets the user share what the phone exposes when a lens is missing
+            val context = LocalContext.current
+            val clipboard = LocalClipboardManager.current
+            var copied by remember { mutableStateOf(false) }
+            TextButton(
+                onClick = {
+                    clipboard.setText(AnnotatedString(HardwareLensDetector.cameraReport(context)))
+                    copied = true
+                },
+                modifier = Modifier.testTag("copy_camera_report"),
+            ) {
+                Text(
+                    text = if (copied) "Camera report copied" else "Copy camera report (missing lenses)",
+                    color = LumaGoldBright,
+                )
+            }
+
             // Front Camera Mirror Toggle (prominent per user request)
             SettingsSwitchTile(
                 title = "Mirror Front Photos",
