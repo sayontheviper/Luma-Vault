@@ -21,10 +21,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
 import com.example.model.AspectRatioOption
-import com.example.model.BokehStyle
 import com.example.model.CameraMode
 import com.example.model.GridOverlayStyle
-import com.example.model.PortraitConfig
 import com.example.ui.theme.LumaGold
 import com.example.ui.theme.LumaGoldBright
 import com.example.ui.theme.ObsidianBlack
@@ -63,7 +61,7 @@ fun computeRatioFrame(width: Float, height: Float, option: AspectRatioOption): R
 /**
  * Draws aspect ratio letterbox mask, subtle framing ticks, full composition guides
  * (3×3 Thirds, 4×4 Grid, Golden Ratio Phi Grid, Fibonacci Golden Spiral, Golden Triangle, Crosshair),
- * electronic horizon level, live Portrait bokeh depth-zone preview, and tap-to-focus optical reticle.
+ * electronic horizon level, and tap-to-focus optical reticle.
  */
 @Composable
 fun ViewfinderOverlays(
@@ -73,7 +71,6 @@ fun ViewfinderOverlays(
     showHorizonLevel: Boolean,
     rollAngleDegrees: Float,
     mode: CameraMode,
-    portraitConfig: PortraitConfig,
     focusX: Float,
     focusY: Float,
     showFocusReticle: Boolean,
@@ -146,54 +143,6 @@ fun ViewfinderOverlays(
                     strokeWidth = if (isLevel) 2.dp.toPx() else 1.3.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
-            }
-        }
-
-        // 4. Live Portrait Bokeh Depth-Zone Preview Ring
-        if (mode == CameraMode.PORTRAIT) {
-            val fx = size.width * focusX
-            val fy = size.height * focusY
-            val baseDim = min(frame.width, frame.height)
-            val sharpR = baseDim * portraitConfig.focusZoneRadius * 0.85f
-
-            val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
-            drawCircle(
-                color = LumaGoldBright.copy(alpha = 0.42f),
-                radius = sharpR,
-                center = Offset(fx, fy),
-                style = Stroke(width = 1.2.dp.toPx(), pathEffect = dash),
-            )
-
-            val markerColor = LumaGoldBright.copy(alpha = 0.25f * portraitConfig.highlightBoost + 0.12f)
-            for (i in 0 until 4) {
-                val angle = Math.toRadians(45.0 + i * 90.0)
-                val mx = fx + (cos(angle) * (sharpR + 18.dp.toPx())).toFloat()
-                val my = fy + (sin(angle) * (sharpR + 18.dp.toPx())).toFloat()
-                when (portraitConfig.bokehStyle) {
-                    BokehStyle.ANAMORPHIC -> drawOval(
-                        color = markerColor,
-                        topLeft = Offset(mx - 7.dp.toPx(), my - 3.dp.toPx()),
-                        size = Size(14.dp.toPx(), 6.dp.toPx()),
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                    BokehStyle.HEXAGON -> {
-                        val hex = Path()
-                        for (s in 0..5) {
-                            val a = Math.toRadians(s * 60.0)
-                            val px = mx + (cos(a) * 5.dp.toPx()).toFloat()
-                            val py = my + (sin(a) * 5.dp.toPx()).toFloat()
-                            if (s == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
-                        }
-                        hex.close()
-                        drawPath(hex, color = markerColor, style = Stroke(width = 1.dp.toPx()))
-                    }
-                    else -> drawCircle(
-                        color = markerColor,
-                        radius = 4.5.dp.toPx(),
-                        center = Offset(mx, my),
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                }
             }
         }
 

@@ -62,18 +62,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Automatically boost display brightness when luminous Screen Aura Fill Ring is active
-                val boostBrightness = uiState.auraLight.isEnabled && uiState.auraLight.useScreenFillRing
-                LaunchedEffect(boostBrightness, uiState.auraLight.brightness) {
-                    val attrs = window.attributes
-                    attrs.screenBrightness = if (boostBrightness) {
-                        (0.65f + uiState.auraLight.brightness * 0.35f).coerceIn(0.65f, 1.0f)
-                    } else {
-                        WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                    }
-                    window.attributes = attrs
-                }
-
                 when {
                     !hasCameraPermission -> {
                         PermissionScreen(

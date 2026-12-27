@@ -58,12 +58,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.ActivePanel
+import com.example.model.CameraMode
 import com.example.model.CameraUiState
 import com.example.camera.PresetLuts
 import com.example.model.FilterCatalog
 import com.example.model.PortraitConfig
-import com.example.ui.components.AuraLightSheet
-import com.example.ui.components.AuraRingOverlay
+import com.example.ui.components.PortraitLivePreview
 import com.example.ui.components.BottomControlDock
 import com.example.ui.components.FilterDrawer
 import com.example.ui.components.FramingPanel
@@ -121,31 +121,41 @@ fun CameraScreen(
         viewModel.closePanels()
     }
 
-    val palette = uiState.palette
-    val hasFilter = uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id &&
+    val hasActiveFilter = uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id &&
         uiState.filterIntensity > 0.01f
-    val hasActiveFilter = hasFilter || !palette.isNeutral
 
-    // Real-time preview: full lookup table on Android 13+, approximate matrix on 12
-    val previewEffect = remember(uiState.selectedFilter, uiState.filterIntensity, palette) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !hasActiveFilter) {
+    // Real-time preview effect: full lookup table on Android 13+, approximate matrix on 12
+    val lutTable = remember(uiState.selectedFilter) {
+        if (uiState.selectedFilter.id == FilterCatalog.DEFAULT_FILTER.id) null
+        else runCatching { PresetLuts.load(context, uiState.selectedFilter) }.getOrNull()
+    }
+    val previewEffect = remember(lutTable, uiState.filterIntensity, uiState.palette) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             null
         } else {
-            val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                runCatching {
-                    PresetLuts.previewEffect(
-                        PresetLuts.table(context, uiState.selectedFilter, uiState.filterIntensity, palette),
-                        1f,
-                    )
-                }.getOrNull()
-            } else {
-                null
-            }
-            (exact ?: AndroidRenderEffect.createColorFilterEffect(
-                ColorMatrixColorFilter(
-                    FilterCatalog.blendedMatrix(uiState.selectedFilter, uiState.filterIntensity)
+            val paletteEffect = if (uiState.palette.isNeutral) null else {
+                AndroidRenderEffect.createColorFilterEffect(
+                    ColorMatrixColorFilter(uiState.palette.matrix())
                 )
-            )).asComposeRenderEffect()
+            }
+            val filterEffect = if (!hasActiveFilter) null else {
+                val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lutTable != null) {
+                    runCatching { PresetLuts.previewEffect(lutTable, uiState.filterIntensity) }.getOrNull()
+                } else {
+                    null
+                }
+                (exact ?: AndroidRenderEffect.createColorFilterEffect(
+                    ColorMatrixColorFilter(
+                        FilterCatalog.blendedMatrix(uiState.selectedFilter, uiState.filterIntensity)
+                    )
+                ))
+            }
+            val combined = if (filterEffect != null && paletteEffect != null) {
+                AndroidRenderEffect.createChainEffect(filterEffect, paletteEffect)
+            } else {
+                filterEffect ?: paletteEffect
+            }
+            combined?.asComposeRenderEffect()
         }
     }
 
@@ -154,45 +164,52 @@ fun CameraScreen(
             .fillMaxSize()
             .background(ObsidianBlack),
     ) {
-        // 1. Live CameraX Preview Surface with real-time ColorMatrix filter preview
-        AndroidView(
-            factory = { previewView },
+        // Preview and live portrait blur share one layer, so colour effects cover both
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .onSizeChanged { size ->
-                    if (size.height > 0) {
-                        viewportRatio = size.width.toFloat() / size.height.toFloat()
-                    }
-                }
-                .graphicsLayer {
-                    renderEffect = previewEffect
-                }
-                .pointerInput(uiState.isCameraReady) {
-                    detectTransformGestures { _, _, zoom, _ ->
-                        if (zoom != 1f) {
-                            viewModel.setZoomRatio(uiState.currentZoomRatio * zoom)
+                .graphicsLayer { renderEffect = previewEffect },
+        ) {
+            // 1. Live CameraX Preview Surface with real-time ColorMatrix filter preview
+            AndroidView(
+                factory = { previewView },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { size ->
+                        if (size.height > 0) {
+                            viewportRatio = size.width.toFloat() / size.height.toFloat()
                         }
                     }
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        if (uiState.activePanel != ActivePanel.NONE) {
-                            viewModel.closePanels()
-                        } else if (size.width > 0 && size.height > 0) {
-                            viewModel.onTapToFocus(
-                                normX = offset.x / size.width.toFloat(),
-                                normY = offset.y / size.height.toFloat(),
-                                absX = offset.x,
-                                absY = offset.y,
-                                previewView = previewView,
-                            )
+                    .pointerInput(uiState.isCameraReady) {
+                        detectTransformGestures { _, _, zoom, _ ->
+                            if (zoom != 1f) {
+                                viewModel.setZoomRatio(uiState.currentZoomRatio * zoom)
+                            }
                         }
                     }
-                },
-        )
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            if (uiState.activePanel != ActivePanel.NONE) {
+                                viewModel.closePanels()
+                            } else if (size.width > 0 && size.height > 0) {
+                                viewModel.onTapToFocus(
+                                    normX = offset.x / size.width.toFloat(),
+                                    normY = offset.y / size.height.toFloat(),
+                                    absX = offset.x,
+                                    absY = offset.y,
+                                    previewView = previewView,
+                                )
+                            }
+                        }
+                    },
+            )
+            if (uiState.mode == CameraMode.PORTRAIT && uiState.isCameraReady && !uiState.isCapturing) {
+                PortraitLivePreview(previewView, uiState.portraitConfig, Modifier.fillMaxSize())
+            }
+        }
 
         // Subtle color-wash preview fallback for API 24-30 where RenderEffect isn't supported
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && hasFilter) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && hasActiveFilter) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -203,7 +220,7 @@ fun CameraScreen(
             )
         }
 
-        // 2. Viewfinder Overlays (Aspect ratio crop mask, grids, horizon leveler, bokeh zone, focus reticle)
+        // 2. Viewfinder Overlays (Aspect ratio crop mask, grids, horizon leveler, focus reticle)
         ViewfinderOverlays(
             aspectRatio = uiState.aspectRatio,
             gridStyle = uiState.gridStyle,
@@ -211,17 +228,13 @@ fun CameraScreen(
             showHorizonLevel = uiState.showHorizonLevel,
             rollAngleDegrees = uiState.rollAngleDegrees,
             mode = uiState.mode,
-            portraitConfig = uiState.portraitConfig,
             focusX = uiState.focusPointX,
             focusY = uiState.focusPointY,
             showFocusReticle = uiState.showFocusReticle,
             shutterPulseAlpha = shutterPulse.value,
         )
 
-        // 3. Luminous Aura Fill Ring Overlay (front camera or non-Vivo software fill)
-        AuraRingOverlay(auraState = uiState.auraLight)
-
-        // 4. Floating Edge-to-Edge Liquid Glass Chrome
+        // 3. Floating Edge-to-Edge Liquid Glass Chrome
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -231,7 +244,6 @@ fun CameraScreen(
             TopControlBar(
                 uiState = uiState,
                 onCycleFlash = viewModel::cycleFlashMode,
-                onToggleAuraSheet = { viewModel.togglePanel(ActivePanel.AURA_LIGHT) },
                 onToggleFramingPanel = { viewModel.togglePanel(ActivePanel.FRAMING) },
                 onCycleResolution = viewModel::cycleResolutionMode,
                 onToggleMirror = viewModel::toggleMirrorFrontPhotos,
@@ -339,9 +351,9 @@ fun CameraScreen(
                         onSelectCategory = viewModel::selectFilterCategory,
                         onSelectFilter = viewModel::selectFilter,
                         onIntensityChange = viewModel::setFilterIntensity,
+                        onClose = viewModel::closePanels,
                         palette = uiState.palette,
                         onPaletteChange = viewModel::setPalette,
-                        onClose = viewModel::closePanels,
                     )
                 }
 
@@ -360,23 +372,6 @@ fun CameraScreen(
                 }
 
                 this@Column.AnimatedVisibility(
-                    visible = uiState.activePanel == ActivePanel.AURA_LIGHT,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
-                ) {
-                    AuraLightSheet(
-                        auraState = uiState.auraLight,
-                        isFrontCamera = uiState.isFrontCamera,
-                        onSetEnabled = viewModel::setAuraEnabled,
-                        onSetAlwaysOn = viewModel::setAuraAlwaysOn,
-                        onSetBrightness = viewModel::setAuraBrightness,
-                        onSetKelvin = viewModel::setAuraKelvin,
-                        onSetUseScreenRing = viewModel::setAuraScreenFillMode,
-                        onClose = viewModel::closePanels,
-                    )
-                }
-
-                this@Column.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.SETTINGS,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
@@ -388,6 +383,7 @@ fun CameraScreen(
                         onSelectGrid = viewModel::setGridStyle,
                         onSetHorizon = viewModel::setShowHorizonLevel,
                         onSetWatermark = viewModel::setAddWatermark,
+                        onSetHeic = viewModel::setSaveHeic,
                         onSetHaptics = viewModel::setEnableShutterHaptics,
                         onClose = viewModel::closePanels,
                     )

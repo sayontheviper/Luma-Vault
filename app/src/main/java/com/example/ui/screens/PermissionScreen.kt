@@ -120,9 +120,8 @@ fun PermissionScreen(
             ) {
                 listOf(
                     "25MP SUPERSAMPLED",
-                    "BOKEH STUDIO",
+                    "SUBJECT PORTRAIT",
                     "CLASSIFIED FILTERS",
-                    "AURA LIGHT",
                     "HARDWARE LENSES",
                 ).forEach { badge ->
                     Box(

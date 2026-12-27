@@ -14,7 +14,6 @@ import androidx.camera.view.PreviewView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewModelScope
-import com.example.camera.AuraLightDetector
 import com.example.camera.CameraEngine
 import com.example.camera.HardwareLensDetector
 import com.example.camera.PhotoProcessor
@@ -26,6 +25,7 @@ import com.example.model.BokehStyle
 import com.example.model.CameraFilter
 import com.example.model.CameraMode
 import com.example.model.CameraUiState
+import com.example.model.ColorPalette
 import com.example.model.CapturedPhoto
 import com.example.model.FilterCategory
 import com.example.model.FlashModeOption
@@ -67,9 +67,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             // 1. Load saved user preferences
             val prefs = preferences.prefsFlow.first()
 
-            // 2. Detect real hardware lenses & Vivo Aura Light capabilities
+            // 2. Detect real hardware lenses
             val lensInfo = HardwareLensDetector.detectAllLenses(appContext)
-            val auraInfo = AuraLightDetector.detect(appContext)
 
             // Choose primary rear 1x lens by default
             val defaultRear = lensInfo.rearLenses.firstOrNull { it.zoomRatio in 0.9f..1.1f }
@@ -78,6 +77,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             _uiState.update { state ->
                 state.copy(
                     mirrorFrontPhotos = prefs.mirrorFrontPhotos,
+                    palette = prefs.palette,
                     aspectRatio = prefs.aspectRatio,
                     resolutionMode = prefs.resolutionMode,
                     processingProfile = prefs.processingProfile,
@@ -85,21 +85,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     guideOrientation = prefs.guideOrientation,
                     showHorizonLevel = prefs.showHorizonLevel,
                     addWatermark = prefs.addWatermark,
+                    saveHeic = prefs.saveHeic,
                     enableShutterHaptics = prefs.enableShutterHaptics,
                     rearLenses = lensInfo.rearLenses,
                     frontLenses = lensInfo.frontLenses,
                     activeLens = defaultRear,
-                    currentZoomRatio = defaultRear?.bindZoomRatio ?: 1f,
-                    auraLight = state.auraLight.copy(
-                        hardwareInfo = auraInfo,
-                        kelvinTemperature = prefs.auraKelvin,
-                        useScreenFillRing = !auraInfo.hasHardwareAuraLight && !auraInfo.hasVariableTorchStrength,
-                    ),
+                    currentZoomRatio = defaultRear?.zoomRatio ?: 1f,
                 )
             }
-
-            // The preview may have bound before lens detection finished
-            rebindCurrentCamera()
 
             // 3. Load recent photos saved inside DCIM/LumaVault
             refreshGallery()
@@ -163,7 +156,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     isFrontCamera = state.isFrontCamera,
                     resolutionMode = state.resolutionMode,
                     flashMode = state.flashMode,
-                    auraState = state.auraLight,
                 )
                 _uiState.update {
                     it.copy(
@@ -198,16 +190,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             val nextFront = !state.isFrontCamera
             val nextLenses = if (nextFront) state.frontLenses else state.rearLenses
             val nextLens = nextLenses.firstOrNull { it.zoomRatio in 0.9f..1.1f } ?: nextLenses.firstOrNull()
-            // Keep Aura Light working seamlessly across front & rear: auto-use Screen Ring on front camera
-            val nextAura = state.auraLight.copy(
-                useScreenFillRing = nextFront || (!state.auraLight.hardwareInfo.hasHardwareAuraLight &&
-                    !state.auraLight.hardwareInfo.hasVariableTorchStrength),
-            )
             state.copy(
                 isFrontCamera = nextFront,
                 activeLens = nextLens,
-                currentZoomRatio = nextLens?.bindZoomRatio ?: 1f,
-                auraLight = nextAura,
+                currentZoomRatio = nextLens?.zoomRatio ?: 1f,
                 exposureCompensationIndex = 0,
             )
         }
@@ -222,17 +208,16 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
     fun selectLens(lens: HardwareLens) {
         val current = _uiState.value.activeLens
-        _uiState.update { it.copy(activeLens = lens, currentZoomRatio = lens.bindZoomRatio) }
+        _uiState.update { it.copy(activeLens = lens, currentZoomRatio = lens.zoomRatio) }
         val needsFullRebind = current == null ||
             current.id != lens.id ||
-            current.physicalCameraId != lens.physicalCameraId ||
             current.isFrontFacing != lens.isFrontFacing ||
             current.supportsHighRes50Mp != lens.supportsHighRes50Mp
 
         if (needsFullRebind) {
             rebindCurrentCamera()
         } else {
-            cameraEngine.setZoomRatio(lens.bindZoomRatio)
+            cameraEngine.setZoomRatio(lens.zoomRatio)
         }
         showStatus("${lens.displayLabel} · ${lens.equiv35mm}mm")
     }
@@ -266,13 +251,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { preferences.setResolutionMode(mode) }
         rebindCurrentCamera()
         val label = when (mode) {
-            ResolutionMode.MP_12 -> "12MP Fast Capture"
-            ResolutionMode.MP_25 -> if (_uiState.value.activeLensSupports50Mp) {
-                "25MP Supersampled (50MP Sensor)"
-            } else {
-                "25MP HD Processing"
-            }
-            ResolutionMode.MAX -> "Max Hardware Resolution"
+            ResolutionMode.MP_12 -> "12MP Output"
+            ResolutionMode.MP_25 -> "25MP Output"
         }
         showStatus(label)
     }
@@ -284,19 +264,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setFlashMode(mode: FlashModeOption) {
-        _uiState.update { state ->
-            val enableScreenFill = state.isFrontCamera && mode == FlashModeOption.ALWAYS_ON
-            state.copy(
-                flashMode = mode,
-                auraLight = if (enableScreenFill) {
-                    state.auraLight.copy(isEnabled = true, alwaysOn = true, useScreenFillRing = true)
-                } else {
-                    state.auraLight
-                },
-            )
-        }
-        val state = _uiState.value
-        cameraEngine.setFlashMode(state.flashMode, state.auraLight, state.isFrontCamera)
+        _uiState.update { it.copy(flashMode = mode) }
+        cameraEngine.setFlashMode(mode, _uiState.value.isFrontCamera)
         val label = when (mode) {
             FlashModeOption.OFF -> "Flash Off"
             FlashModeOption.AUTO -> "Flash Auto"
@@ -336,6 +305,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     fun setShowHorizonLevel(enabled: Boolean) {
         _uiState.update { it.copy(showHorizonLevel = enabled) }
         viewModelScope.launch { preferences.setShowHorizonLevel(enabled) }
+    }
+
+    fun setSaveHeic(enabled: Boolean) {
+        _uiState.update { it.copy(saveHeic = enabled) }
+        viewModelScope.launch { preferences.setSaveHeic(enabled) }
     }
 
     fun setAddWatermark(enabled: Boolean) {
@@ -388,12 +362,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(selectedFilter = filter) }
     }
 
-    fun setPalette(palette: com.example.model.ColorPalette) {
-        _uiState.update { it.copy(palette = palette) }
-    }
-
     fun setFilterIntensity(intensity: Float) {
         _uiState.update { it.copy(filterIntensity = intensity.coerceIn(0f, 1f)) }
+    }
+
+    fun setPalette(palette: ColorPalette) {
+        _uiState.update { it.copy(palette = palette) }
+        viewModelScope.launch { preferences.setPalette(palette) }
     }
 
     fun setBokehStyle(style: BokehStyle) {
@@ -406,56 +381,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update {
             it.copy(portraitConfig = transform(it.portraitConfig))
         }
-    }
-
-    fun setAuraEnabled(enabled: Boolean) {
-        _uiState.update { state ->
-            state.copy(
-                auraLight = state.auraLight.copy(
-                    isEnabled = enabled,
-                    alwaysOn = if (enabled) true else false,
-                )
-            )
-        }
-        val state = _uiState.value
-        cameraEngine.applyTorchState(state.flashMode, state.auraLight, state.isFrontCamera)
-    }
-
-    fun setAuraAlwaysOn(alwaysOn: Boolean) {
-        _uiState.update { state ->
-            state.copy(
-                auraLight = state.auraLight.copy(
-                    alwaysOn = alwaysOn,
-                    isEnabled = alwaysOn || state.auraLight.isEnabled,
-                )
-            )
-        }
-        val state = _uiState.value
-        cameraEngine.applyTorchState(state.flashMode, state.auraLight, state.isFrontCamera)
-    }
-
-    fun setAuraBrightness(brightness: Float) {
-        _uiState.update { state ->
-            state.copy(auraLight = state.auraLight.copy(brightness = brightness.coerceIn(0.15f, 1f)))
-        }
-        val state = _uiState.value
-        cameraEngine.applyTorchState(state.flashMode, state.auraLight, state.isFrontCamera)
-    }
-
-    fun setAuraKelvin(kelvin: Int) {
-        val clamped = kelvin.coerceIn(2700, 7000)
-        _uiState.update { state ->
-            state.copy(auraLight = state.auraLight.copy(kelvinTemperature = clamped))
-        }
-        viewModelScope.launch { preferences.setAuraKelvin(clamped) }
-    }
-
-    fun setAuraScreenFillMode(useScreen: Boolean) {
-        _uiState.update { state ->
-            state.copy(auraLight = state.auraLight.copy(useScreenFillRing = useScreen))
-        }
-        val state = _uiState.value
-        cameraEngine.applyTorchState(state.flashMode, state.auraLight, state.isFrontCamera)
     }
 
     fun capturePhoto(viewportRatio: Float) {
@@ -484,13 +409,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         processingProfile = state.processingProfile,
                         mode = state.mode,
                         portraitConfig = state.portraitConfig,
+                        palette = state.palette,
                         focusPointX = state.focusPointX,
                         focusPointY = state.focusPointY,
                         filter = state.selectedFilter,
                         filterIntensity = state.filterIntensity,
-                        palette = state.palette,
                         activeLens = state.activeLens,
                         addWatermark = state.addWatermark,
+                        saveHeic = state.saveHeic,
                         viewportRatio = viewportRatio,
                     )
                 )
@@ -502,7 +428,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         vaultPhotos = listOf(processed) + s.vaultPhotos.filterNot { it.uri == processed.uri },
                     )
                 }
-                showStatus("Saved · ${processed.megapixelsLabel}")
+                showStatus("Saved · ${processed.megapixelsLabel}" + (processed.note?.let { " · $it" } ?: ""))
             } catch (e: Exception) {
                 _uiState.update { it.copy(isCapturing = false, isProcessing = false) }
                 showStatus("Capture failed: ${e.localizedMessage ?: "error"}")
@@ -564,7 +490,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         statusClearJob?.cancel()
         _uiState.update { it.copy(statusMessage = message) }
         statusClearJob = viewModelScope.launch {
-            delay(1800)
+            delay(if (message.length > 40) 4000L else 1800L)
             _uiState.update { it.copy(statusMessage = null) }
         }
     }

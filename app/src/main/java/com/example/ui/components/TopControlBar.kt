@@ -59,13 +59,12 @@ import com.example.ui.theme.StatusEmerald
 
 /**
  * Clean translucent liquid glass top bar providing instant one-tap access to Flash/Always-On,
- * Aura Light, Aspect Ratio, Resolution (12MP / 25MP / MAX), Front Mirror toggle, and Settings.
+ * Aspect Ratio, Resolution (12MP / 25MP), Front Mirror toggle, and Settings.
  */
 @Composable
 fun TopControlBar(
     uiState: CameraUiState,
     onCycleFlash: () -> Unit,
-    onToggleAuraSheet: () -> Unit,
     onToggleFramingPanel: () -> Unit,
     onCycleResolution: () -> Unit,
     onToggleMirror: () -> Unit,
@@ -116,56 +115,6 @@ fun TopControlBar(
                 )
             }
 
-            // Aura Light button (with hardware-detected emerald dot for Vivo/iQOO)
-            Box(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable(
-                        role = Role.Button,
-                        onClick = onToggleAuraSheet,
-                        indication = ripple(color = LumaGoldBright),
-                        interactionSource = null,
-                    )
-                    .padding(horizontal = 8.dp)
-                    .testTag("aura_light_button")
-                    .semantics { contentDescription = "Aura Light Controls" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    val auraColor = if (uiState.auraLight.isEnabled) {
-                        kelvinToAuraColor(uiState.auraLight.kelvinTemperature)
-                    } else if (uiState.activePanel == ActivePanel.AURA_LIGHT) {
-                        LumaGoldBright
-                    } else {
-                        IvoryWhite
-                    }
-                    Icon(
-                        imageVector = Icons.Outlined.Flare,
-                        contentDescription = null,
-                        tint = auraColor,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = "AURA",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = auraColor,
-                    )
-                    if (uiState.auraLight.hardwareInfo.hasHardwareAuraLight) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(StatusEmerald)
-                        )
-                    }
-                }
-            }
-
             // Aspect Ratio Pill (opens Framing & Composition Guide Drawer)
             GlassQuickLabelPill(
                 label = uiState.aspectRatio.label,
@@ -186,11 +135,11 @@ fun TopControlBar(
                 onClick = onToggleFramingPanel,
             )
 
-            // Resolution Pill (12MP / 25MP / MAX)
+            // Resolution Pill (12MP / 25MP)
             GlassQuickLabelPill(
                 label = uiState.resolutionMode.label,
                 icon = Icons.Outlined.HighQuality,
-                active = uiState.resolutionMode == ResolutionMode.MP_25 || uiState.resolutionMode == ResolutionMode.MAX,
+                active = uiState.resolutionMode == ResolutionMode.MP_25,
                 highlightDot = uiState.activeLensSupports50Mp && uiState.resolutionMode == ResolutionMode.MP_25,
                 testTag = "resolution_button",
                 contentDesc = "Resolution ${uiState.resolutionMode.label}",
@@ -294,7 +243,7 @@ private fun GlassQuickLabelPill(
 
 /**
  * Tiny floating optical telemetry badge beneath the top bar showing active lens focal length,
- * 25MP supersampled indicator, or Always-On Torch / Aura warning.
+ * 25MP supersampled indicator, or Always-On Torch warning.
  */
 @Composable
 fun OpticalTelemetryRibbon(

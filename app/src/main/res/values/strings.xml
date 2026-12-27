@@ -11,7 +11,6 @@
     <string name="action_switch_camera">Switch Camera</string>
     <string name="action_open_gallery">Open Gallery</string>
     <string name="action_flash">Flash Mode</string>
-    <string name="action_aura_light">Aura Light</string>
     <string name="action_aspect_ratio">Aspect Ratio</string>
     <string name="action_resolution">Resolution</string>
     <string name="action_settings">Camera Settings</string>

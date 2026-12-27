@@ -1,14 +1,5 @@
 package com.example.ui.components
 
-import com.example.camera.HardwareLensDetector
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.material3.TextButton
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.camera.HeifEncoder
 import com.example.model.CameraUiState
 import com.example.model.GridOverlayStyle
 import com.example.model.PhotoProcessingProfile
@@ -78,6 +70,7 @@ fun SettingsSheet(
     onSelectGrid: (GridOverlayStyle) -> Unit,
     onSetHorizon: (Boolean) -> Unit,
     onSetWatermark: (Boolean) -> Unit,
+    onSetHeic: (Boolean) -> Unit,
     onSetHaptics: (Boolean) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -140,23 +133,6 @@ fun SettingsSheet(
                 .padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Lets the user share what the phone exposes when a lens is missing
-            val context = LocalContext.current
-            val clipboard = LocalClipboardManager.current
-            var copied by remember { mutableStateOf(false) }
-            TextButton(
-                onClick = {
-                    clipboard.setText(AnnotatedString(HardwareLensDetector.cameraReport(context)))
-                    copied = true
-                },
-                modifier = Modifier.testTag("copy_camera_report"),
-            ) {
-                Text(
-                    text = if (copied) "Camera report copied" else "Copy camera report (missing lenses)",
-                    color = LumaGoldBright,
-                )
-            }
-
             // Front Camera Mirror Toggle (prominent per user request)
             SettingsSwitchTile(
                 title = "Mirror Front Photos",
@@ -280,6 +256,16 @@ fun SettingsSheet(
                 testTag = "settings_watermark_switch",
                 onCheckedChange = onSetWatermark,
             )
+            // Only offered when this phone can encode HEIC
+            if (HeifEncoder.isSupported) {
+                SettingsSwitchTile(
+                    title = "HEIC Photos",
+                    subtitle = "Usually smaller files than JPEG; some apps cannot open them",
+                    checked = uiState.saveHeic,
+                    testTag = "settings_heic_switch",
+                    onCheckedChange = onSetHeic,
+                )
+            }
             SettingsSwitchTile(
                 title = "Shutter Haptics",
                 subtitle = "Tactile click feedback on photo capture",

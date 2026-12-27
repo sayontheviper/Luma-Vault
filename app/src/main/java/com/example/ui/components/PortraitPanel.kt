@@ -162,12 +162,12 @@ fun PortraitPanel(
                 },
             )
             PortraitSliderRow(
-                label = "DEPTH ZONE",
-                valueLabel = "${(config.focusZoneRadius * 100).roundToInt()}%",
-                value = (config.focusZoneRadius - 0.14f) / 0.41f,
-                testTag = "slider_depth_zone",
+                label = "SKIN",
+                valueLabel = "${(config.skinSmoothing * 100).roundToInt()}%",
+                value = config.skinSmoothing,
+                testTag = "slider_skin",
                 onValueChange = { norm ->
-                    onUpdateConfig { it.copy(focusZoneRadius = 0.14f + norm * 0.41f) }
+                    onUpdateConfig { it.copy(skinSmoothing = norm) }
                 },
             )
             PortraitSliderRow(

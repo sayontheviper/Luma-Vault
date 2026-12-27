@@ -1,6 +1,6 @@
 {
   "name": "Luma Vault",
-  "description": "Precision liquid glass camera with hardware lens switching, 25MP supersampled capture, classified filters, portrait bokeh studio, and Vivo Aura Light detection.",
+  "description": "Precision liquid glass camera with hardware lens switching, 25MP supersampled capture, classified filters, portrait bokeh studio.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

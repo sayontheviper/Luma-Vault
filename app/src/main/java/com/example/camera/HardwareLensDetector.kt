@@ -90,36 +90,6 @@ object HardwareLensDetector {
         )
     }
 
-    /** Plain-text dump of what this phone exposes to third-party apps, for troubleshooting lenses. */
-    fun cameraReport(context: Context): String = buildString {
-        appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
-        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return@buildString
-        val listed = runCatching { manager.cameraIdList.toList() }.getOrDefault(emptyList())
-        appendLine("Listed cameras: $listed")
-        // Some makers leave extra lenses out of the list but still answer for their ids
-        val ids = (listed + (0..63).map { it.toString() }).distinct()
-        for (id in ids) {
-            val c = runCatching { manager.getCameraCharacteristics(id) }.getOrNull() ?: continue
-            val facing = when (c.get(CameraCharacteristics.LENS_FACING)) {
-                CameraCharacteristics.LENS_FACING_BACK -> "back"
-                CameraCharacteristics.LENS_FACING_FRONT -> "front"
-                else -> "other"
-            }
-            val focal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.joinToString("/")
-            val physical = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) c.physicalCameraIds else emptySet()
-            val zoom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.toString()
-            } else {
-                null
-            }
-            val (size, pixelMp) = findMaxCaptureResolution(c)
-            appendLine(
-                "id $id${if (id in listed) "" else " (hidden)"}: $facing, ${focal}mm (${computeEquiv35mm(c)}mm eq), " +
-                    "zoom $zoom, physical $physical, max JPEG ${size.width}x${size.height}, sensor ${pixelMp.roundToInt()}MP, full-res mode ${FullResCapture.sizeFor(context, id) ?: "not offered"}"
-            )
-        }
-    }
-
     private fun buildLensListForFacing(
         manager: CameraManager,
         cameras: List<Pair<String, CameraCharacteristics>>,
@@ -158,12 +128,11 @@ object HardwareLensDetector {
             )
             val mainKey = "${mainLens.isFrontFacing}_${mainLens.displayLabel}"
             if (seenKeys.add(mainKey)) {
-                val separate = logicalId != cameras.first().first
-                result.add(if (separate) mainLens.copy(bindZoomOverride = 1f) else mainLens)
+                result.add(mainLens)
             }
 
             // If logical camera exposes ultra-wide zoom < 0.85 via zoomRatio, add the real hardware stop
-            if (!isFront && logicalId == cameras.first().first && zoomRange != null && zoomRange.lower <= 0.75f) {
+            if (!isFront && isLogical && zoomRange != null && zoomRange.lower <= 0.75f) {
                 val uwRatio = formatZoomStop(zoomRange.lower.coerceAtLeast(0.5f))
                 val uwLabel = "${formatRatio(uwRatio)}×"
                 val uwKey = "false_$uwLabel"
@@ -197,7 +166,7 @@ object HardwareLensDetector {
                 )
                 // Avoid duplicating the main 1x lens
                 val alreadyHasSimilar = result.any { kotlin.math.abs(it.zoomRatio - physLens.zoomRatio) < 0.25f }
-                if (!alreadyHasSimilar && physLens.zoomRatio in 0.45f..11f) {
+                if (!alreadyHasSimilar && physLens.zoomRatio in 0.45f..6.5f) {
                     val key = "${physLens.isFrontFacing}_${physLens.displayLabel}"
                     if (seenKeys.add(key)) {
                         result.add(physLens)

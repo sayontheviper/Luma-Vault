@@ -28,7 +28,6 @@ enum class FlashModeOption(val label: String) {
 enum class ResolutionMode(val label: String, val targetMegapixels: Float) {
     MP_12("12MP", 12.0f),
     MP_25("25MP", 25.0f),
-    MAX("MAX", 0f),
 }
 
 enum class PhotoProcessingProfile(val label: String, val subtitle: String) {
@@ -87,10 +86,9 @@ data class CameraFilter(
 data class PortraitConfig(
     val bokehStyle: BokehStyle = BokehStyle.NATURAL,
     val apertureFStop: Float = 2.0f, // f/1.0 (strongest) .. f/16.0 (sharp)
-    val focusZoneRadius: Float = 0.28f, // 0.14 .. 0.55
     val edgeFeather: Float = 0.55f, // 0.15 .. 1.0
     val highlightBoost: Float = 0.45f, // 0.0 .. 1.0
-    val subjectClarity: Float = 0.30f, // 0.0 .. 1.0
+    val skinSmoothing: Float = 0.40f, // 0.0 .. 1.0
     val vignetteStrength: Float = 0.22f, // 0.0 .. 0.85
 )
 
@@ -117,29 +115,6 @@ data class HardwareLens(
     val supportsHighRes50Mp: Boolean,
     val isLogicalCamera: Boolean,
     val hasHardwareFlash: Boolean,
-    /** Set for a separate (non-logical) camera, which must not be digitally zoomed to its ratio. */
-    val bindZoomOverride: Float? = null,
-) {
-    val bindZoomRatio: Float get() = bindZoomOverride ?: zoomRatio
-}
-
-data class AuraLightHardwareInfo(
-    val isVivoOrIqooDevice: Boolean = false,
-    val hasHardwareAuraLight: Boolean = false,
-    val hasVariableTorchStrength: Boolean = false,
-    val maxTorchStrengthLevel: Int = 1,
-    val defaultTorchStrengthLevel: Int = 1,
-    val detectedVendorKeys: List<String> = emptyList(),
-    val deviceSummary: String = "Standard Flash Hardware",
-)
-
-data class AuraLightState(
-    val hardwareInfo: AuraLightHardwareInfo = AuraLightHardwareInfo(),
-    val isEnabled: Boolean = false,
-    val alwaysOn: Boolean = false,
-    val brightness: Float = 0.80f, // 0.15 .. 1.0
-    val kelvinTemperature: Int = 3600, // 2700K Warm .. 7000K Cool
-    val useScreenFillRing: Boolean = false,
 )
 
 data class CapturedPhoto(
@@ -151,6 +126,7 @@ data class CapturedPhoto(
     val sizeBytes: Long,
     val megapixelsLabel: String,
     val exifSummary: String,
+    val note: String? = null,
 )
 
 enum class ActivePanel {
@@ -158,7 +134,6 @@ enum class ActivePanel {
     FRAMING,
     FILTERS,
     PORTRAIT,
-    AURA_LIGHT,
     SETTINGS,
 }
 
@@ -177,6 +152,7 @@ data class CameraUiState(
     val guideOrientation: Int = 0, // 0..3 quadrant rotation/flip for Spiral & Triangle guides
     val showHorizonLevel: Boolean = true,
     val addWatermark: Boolean = false,
+    val saveHeic: Boolean = false,
     val enableShutterHaptics: Boolean = true,
     val exposureCompensationIndex: Int = 0,
     val exposureRangeMin: Int = -6,
@@ -190,12 +166,11 @@ data class CameraUiState(
     val selectedCategory: FilterCategory = FilterCategory.CAMERA,
     val selectedFilter: CameraFilter = FilterCatalog.DEFAULT_FILTER,
     val filterIntensity: Float = 1f,
-    val palette: ColorPalette = ColorPalette(),
     val portraitConfig: PortraitConfig = PortraitConfig(),
+    val palette: ColorPalette = ColorPalette(),
     val focusPointX: Float = 0.5f, // normalized 0..1
     val focusPointY: Float = 0.44f, // normalized 0..1
     val showFocusReticle: Boolean = false,
-    val auraLight: AuraLightState = AuraLightState(),
     val activePanel: ActivePanel = ActivePanel.NONE,
     val lastCapturedPhoto: CapturedPhoto? = null,
     val vaultPhotos: List<CapturedPhoto> = emptyList(),
@@ -216,12 +191,7 @@ data class CameraUiState(
             val lens = activeLens ?: return "—"
             return when (resolutionMode) {
                 ResolutionMode.MP_12 -> "12 MP"
-                ResolutionMode.MP_25 -> {
-                    if (lens.supportsHighRes50Mp) "25 MP·SS"
-                    else if (lens.sensorMegapixels >= 24f) "25 MP"
-                    else "25 MP·HD"
-                }
-                ResolutionMode.MAX -> "${lens.sensorMegapixels.toInt().coerceAtLeast(1)} MP"
+                ResolutionMode.MP_25 -> "25 MP"
             }
         }
 }

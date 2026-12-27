@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AspectRatioOption
 import com.example.model.GridOverlayStyle
 import com.example.model.PhotoProcessingProfile
+import com.example.model.ColorPalette
 import com.example.model.ResolutionMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,13 +22,14 @@ data class StoredCameraPrefs(
     val mirrorFrontPhotos: Boolean = true,
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
     val resolutionMode: ResolutionMode = ResolutionMode.MP_25,
+    val palette: ColorPalette = ColorPalette(),
     val processingProfile: PhotoProcessingProfile = PhotoProcessingProfile.CRISP_25MP,
     val gridStyle: GridOverlayStyle = GridOverlayStyle.THIRDS,
     val guideOrientation: Int = 0,
     val showHorizonLevel: Boolean = true,
     val addWatermark: Boolean = false,
+    val saveHeic: Boolean = false,
     val enableShutterHaptics: Boolean = true,
-    val auraKelvin: Int = 3600,
 )
 
 class CameraPreferences(private val context: Context) {
@@ -36,13 +38,14 @@ class CameraPreferences(private val context: Context) {
         val MIRROR_FRONT = booleanPreferencesKey("mirror_front_photos")
         val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
         val RESOLUTION = stringPreferencesKey("resolution_mode")
+        val PALETTE = stringPreferencesKey("color_palette")
         val PROFILE = stringPreferencesKey("processing_profile")
         val GRID = stringPreferencesKey("grid_style")
         val GUIDE_ORIENTATION = intPreferencesKey("guide_orientation")
         val HORIZON = booleanPreferencesKey("show_horizon_level")
         val WATERMARK = booleanPreferencesKey("add_watermark")
+        val HEIC = booleanPreferencesKey("save_heic")
         val HAPTICS = booleanPreferencesKey("enable_shutter_haptics")
-        val AURA_KELVIN = intPreferencesKey("aura_kelvin")
     }
 
     val prefsFlow: Flow<StoredCameraPrefs> = context.lumaDataStore.data.map { prefs ->
@@ -54,6 +57,9 @@ class CameraPreferences(private val context: Context) {
             resolutionMode = prefs[Keys.RESOLUTION]?.let { name ->
                 ResolutionMode.entries.firstOrNull { it.name == name }
             } ?: ResolutionMode.MP_25,
+            palette = prefs[Keys.PALETTE]?.split(',')?.mapNotNull { it.toIntOrNull() }
+                ?.takeIf { it.size == 4 }
+                ?.let { ColorPalette(it[0], it[1], it[2], it[3]) } ?: ColorPalette(),
             processingProfile = prefs[Keys.PROFILE]?.let { name ->
                 PhotoProcessingProfile.entries.firstOrNull { it.name == name }
             } ?: PhotoProcessingProfile.CRISP_25MP,
@@ -63,8 +69,8 @@ class CameraPreferences(private val context: Context) {
             guideOrientation = (prefs[Keys.GUIDE_ORIENTATION] ?: 0).coerceIn(0, 3),
             showHorizonLevel = prefs[Keys.HORIZON] ?: true,
             addWatermark = prefs[Keys.WATERMARK] ?: false,
+            saveHeic = prefs[Keys.HEIC] ?: false,
             enableShutterHaptics = prefs[Keys.HAPTICS] ?: true,
-            auraKelvin = prefs[Keys.AURA_KELVIN] ?: 3600,
         )
     }
 
@@ -74,6 +80,12 @@ class CameraPreferences(private val context: Context) {
 
     suspend fun setAspectRatio(option: AspectRatioOption) {
         context.lumaDataStore.edit { it[Keys.ASPECT_RATIO] = option.name }
+    }
+
+    suspend fun setPalette(p: ColorPalette) {
+        context.lumaDataStore.edit {
+            it[Keys.PALETTE] = "${p.temperature},${p.tint},${p.saturation},${p.contrast}"
+        }
     }
 
     suspend fun setResolutionMode(mode: ResolutionMode) {
@@ -96,15 +108,15 @@ class CameraPreferences(private val context: Context) {
         context.lumaDataStore.edit { it[Keys.HORIZON] = enabled }
     }
 
+    suspend fun setSaveHeic(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.HEIC] = enabled }
+    }
+
     suspend fun setAddWatermark(enabled: Boolean) {
         context.lumaDataStore.edit { it[Keys.WATERMARK] = enabled }
     }
 
     suspend fun setEnableShutterHaptics(enabled: Boolean) {
         context.lumaDataStore.edit { it[Keys.HAPTICS] = enabled }
-    }
-
-    suspend fun setAuraKelvin(kelvin: Int) {
-        context.lumaDataStore.edit { it[Keys.AURA_KELVIN] = kelvin.coerceIn(2700, 7000) }
     }
 }

@@ -22,6 +22,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
+import com.google.mlkit.vision.face.Face
 import com.example.model.AspectRatioOption
 import com.example.model.BokehStyle
 import com.example.model.CameraFilter
@@ -73,40 +75,52 @@ class PhotoProcessor(private val context: Context) {
         val processingProfile: PhotoProcessingProfile,
         val mode: CameraMode,
         val portraitConfig: PortraitConfig,
+        val palette: ColorPalette,
         val focusPointX: Float,
         val focusPointY: Float,
         val filter: CameraFilter,
         val filterIntensity: Float,
-        val palette: ColorPalette,
         val activeLens: HardwareLens?,
         val addWatermark: Boolean,
+        val saveHeic: Boolean,
         val viewportRatio: Float, // screen width/height for FULL ratio mode
     )
 
     suspend fun processAndSave(request: ProcessRequest): CapturedPhoto = withContext(Dispatchers.Default) {
         try {
-            var ceiling = computeMaxWorkingPixels()
-            var saved: CapturedPhoto? = null
-            while (saved == null) {
-                try {
-                    saved = renderAndSave(request, ceiling)
-                } catch (e: OutOfMemoryError) {
-                    if (ceiling <= 12_000_000L) throw IllegalStateException("Not enough memory for this photo", e)
-                    ceiling = ceiling * 2 / 3
-                }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(request.rawFile.absolutePath, bounds)
+            val rawPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+
+            try {
+                render(request, rawPixels)
+            } catch (_: OutOfMemoryError) {
+                saveOriginal(request, bounds.outWidth, bounds.outHeight)
             }
-            saved
         } finally {
             request.rawFile.delete()
         }
     }
 
-    private fun renderAndSave(request: ProcessRequest, maxPixels: Long): CapturedPhoto {
+    private fun saveOriginal(request: ProcessRequest, width: Int, height: Int): CapturedPhoto {
+        val name = "LV_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}.jpg"
+        // EXIF orientation from the camera is left as is; no pixels are touched.
+        val rotated = ExifInterface(request.rawFile.absolutePath).getAttributeInt(
+            ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL,
+        ) in ExifInterface.ORIENTATION_TRANSPOSE..ExifInterface.ORIENTATION_ROTATE_270
+        return saveToMediaStore(
+            request.rawFile, name,
+            if (rotated) height else width, if (rotated) width else height,
+            request.copy(filter = FilterCatalog.DEFAULT_FILTER, mode = CameraMode.PHOTO),
+        ).copy(note = "original camera file, no effects (not enough memory to edit)")
+    }
+
+    private fun render(request: ProcessRequest, rawPixels: Long): CapturedPhoto {
+            var note: String? = null
             // 1. Decode with safe memory ceiling
             val decoded = decodeOrientedBitmap(
                 file = request.rawFile,
                 mirrorHorizontally = request.isFrontCamera && request.mirrorFrontPhotos,
-                maxPixels = maxPixels,
             )
 
             // 2. Crop to target aspect ratio
@@ -117,34 +131,50 @@ class PhotoProcessor(private val context: Context) {
             )
             if (cropped !== decoded) decoded.recycle()
 
-            // 3. Apply 25MP / 12MP / MAX resolution scaling (supersampled from 50MP+ when available)
-            val resolved = applyResolutionTarget(cropped, request.resolutionMode, maxPixels)
-            if (resolved !== cropped) cropped.recycle()
+            var working = if (cropped.isMutable) {
+                cropped
+            } else {
+                cropped.copy(Bitmap.Config.ARGB_8888, true).also { cropped.recycle() }
+            }
 
-            var working = resolved
+            // 3. Denoise, sharpen and tone at native resolution, before any resampling
+            enhance(working, request.processingProfile)
 
-            // 4. Portrait Bokeh studio pass (if in Portrait mode)
+            // 4. Portrait: face retouch, then subject separation
             if (request.mode == CameraMode.PORTRAIT) {
-                val bokeh = applyPortraitBokeh(
-                    source = working,
+                val faces = FaceRetouch.detect(working)
+                val faceScale = max(1f, max(working.width, working.height) / 1280f)
+                if (request.portraitConfig.skinSmoothing > 0.01f) {
+                    FaceRetouch.apply(working, faces, faceScale, request.portraitConfig.skinSmoothing)
+                }
+                note = applyPortraitBokeh(
+                    output = working,
                     config = request.portraitConfig,
+                    faces = faces,
+                    faceScale = faceScale,
                     focusX = request.focusPointX,
                     focusY = request.focusPointY,
                 )
-                if (bokeh !== working) working.recycle()
-                working = bokeh
             }
 
-            // 5. Color processing profile + classified filter matrix
-            val filtered = applyProfileAndFilter(
-                source = working,
-                profile = request.processingProfile,
-                filter = request.filter,
-                intensity = request.filterIntensity,
-                palette = request.palette,
-            )
-            if (filtered !== working) working.recycle()
-            working = filtered
+            // 5. Exact output size: 12MP never enlarges, 25MP is always delivered
+            val pixels = working.width.toLong() * working.height
+            val target = if (request.resolutionMode == ResolutionMode.MP_12) {
+                min(12_000_000L, pixels)
+            } else {
+                TARGET_PIXELS
+            }
+            if (abs(pixels - target) > 100_000L || pixels < target) {
+                if (rawPixels < target && note == null) {
+                    note = "upscaled from ${String.format(Locale.US, "%.1f", rawPixels / 1_000_000f)}MP"
+                }
+                val resized = resize(working, target)
+                working.recycle()
+                working = resized
+            }
+
+            // 6a. Colour: your palette first, then the selected filter (same order as the preview)
+            applyPaletteAndFilter(working, request)
 
             // 6. Optional crisp watermark band
             if (request.addWatermark) {
@@ -155,25 +185,38 @@ class PhotoProcessor(private val context: Context) {
 
             // 7. Compress to temp file, write rich EXIF, then save into MediaStore DCIM/LumaVault
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
-            val fileName = "LV_$timestamp.jpg"
-            val processedTemp = File.createTempFile("luma_out_", ".jpg", context.cacheDir)
-
-            FileOutputStream(processedTemp).use { out ->
-                working.compress(Bitmap.CompressFormat.JPEG, 94, out)
-            }
-
             val finalWidth = working.width
             val finalHeight = working.height
+
+            var heic: File? = null
+            if (request.saveHeic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && HeifEncoder.isSupported) {
+                val target = File.createTempFile("luma_out_", ".heic", context.cacheDir)
+                try {
+                    HeifEncoder.encode(working, target) { writeExifMetadata(it, request, finalWidth, finalHeight) }
+                    heic = target
+                } catch (e: Exception) {
+                    Log.w("PhotoProcessor", "HEIC encoding failed, saving JPEG", e)
+                    target.delete()
+                    note = listOfNotNull(note, "HEIC failed, saved JPEG").joinToString(" · ")
+                }
+            }
+
+            val fileName = if (heic != null) "LV_$timestamp.heic" else "LV_$timestamp.jpg"
+            val processedTemp = heic ?: File.createTempFile("luma_out_", ".jpg", context.cacheDir).also { file ->
+                FileOutputStream(file).use { out ->
+                    working.compress(Bitmap.CompressFormat.JPEG, 94, out)
+                }
+                writeExifMetadata(file, request, finalWidth, finalHeight)
+            }
             working.recycle()
 
-            writeExifMetadata(processedTemp, request, finalWidth, finalHeight)
             val savedPhoto = saveToMediaStore(processedTemp, fileName, finalWidth, finalHeight, request)
             processedTemp.delete()
 
-            return savedPhoto
+            return savedPhoto.copy(note = note)
     }
 
-    private fun decodeOrientedBitmap(file: File, mirrorHorizontally: Boolean, maxPixels: Long): Bitmap {
+    private fun decodeOrientedBitmap(file: File, mirrorHorizontally: Boolean): Bitmap {
         val exif = ExifInterface(file.absolutePath)
         val orientation = exif.getAttributeInt(
             ExifInterface.TAG_ORIENTATION,
@@ -183,19 +226,20 @@ class PhotoProcessor(private val context: Context) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
 
-        // Scale to exactly the memory ceiling (power-of-two sampling would halve a 50MP frame to 12.5MP)
+        // Respect device RAM ceiling while allowing true 25MP (~6000x4200) captures on capable devices
+        val maxPixelsAllowed = computeMaxWorkingPixels()
         val rawPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+        var inSampleSize = 1
+        while (rawPixels / (inSampleSize.toLong() * inSampleSize.toLong()) > maxPixelsAllowed) {
+            inSampleSize *= 2
+        }
+
         val decodeOpts = BitmapFactory.Options().apply {
+            this.inSampleSize = inSampleSize
             inPreferredConfig = Bitmap.Config.ARGB_8888
-            if (rawPixels > maxPixels) {
-                inScaled = true
-                inDensity = 10_000
-                inTargetDensity = (10_000 * sqrt(maxPixels.toDouble() / rawPixels)).toInt()
-            }
         }
         val rawBitmap = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
             ?: throw IllegalStateException("Failed to decode captured frame")
-        rawBitmap.density = Bitmap.DENSITY_NONE
 
         val matrix = Matrix()
         when (orientation) {
@@ -222,18 +266,16 @@ class PhotoProcessor(private val context: Context) {
         return rotated
     }
 
-    /** Bitmaps live in native memory (Android 8+), so size the ceiling from device RAM. */
+    /** Editing needs about 12 bytes per pixel at peak. Bitmaps live in native memory from API 26. */
     private fun computeMaxWorkingPixels(): Long {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return Runtime.getRuntime().maxMemory() / 16L
+        }
         val info = ActivityManager.MemoryInfo()
         context.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
-        val ramGb = info.totalMem / 1_073_741_824.0
-        return when {
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.O -> 14_000_000L
-            ramGb >= 11.0 -> 110_000_000L
-            ramGb >= 5.0 -> 52_000_000L
-            ramGb >= 3.3 -> 27_000_000L
-            else -> 14_000_000L
-        }
+        val spare = (info.availMem - info.threshold).coerceAtLeast(0L)
+        // Never sample below 26MP on modern Android; a real shortage is caught as OutOfMemoryError.
+        return (spare / 2 / 12).coerceIn(26_000_000L, 64_000_000L)
     }
 
     private fun cropToAspectRatio(
@@ -276,119 +318,197 @@ class PhotoProcessor(private val context: Context) {
         return Bitmap.createBitmap(source, x, y, cropW, cropH)
     }
 
-    private fun applyResolutionTarget(source: Bitmap, mode: ResolutionMode, maxPixels: Long): Bitmap {
-        val currentMp = (source.width.toLong() * source.height.toLong()) / 1_000_000f
-        val targetMp = when (mode) {
-            ResolutionMode.MP_12 -> 12.0f
-            ResolutionMode.MP_25 -> 25.0f
-            ResolutionMode.MAX -> return source
+    /** Tone curve plus noise-aware sharpening, in place, holding only three rows at a time. */
+    private fun enhance(bitmap: Bitmap, profile: PhotoProcessingProfile) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val thumb = Bitmap.createScaledBitmap(bitmap, 256, 256, true)
+        val sample = IntArray(256 * 256)
+        thumb.getPixels(sample, 0, 256, 0, 0, 256, 256)
+        if (thumb !== bitmap) thumb.recycle()
+        val curve = ImageEnhance.toneCurve(sample)
+
+        val amount = when (profile) {
+            PhotoProcessingProfile.NATURAL -> 0.35f
+            PhotoProcessingProfile.CRISP_25MP -> 0.7f
+            PhotoProcessingProfile.VIVID -> 0.55f
+            PhotoProcessingProfile.FILM -> 0.2f
         }
 
-        val maxAllowedMp = maxPixels / 1_000_000f
-        val clampedTargetMp = min(targetMp, maxAllowedMp)
+        fun read(y: Int, into: IntArray) {
+            bitmap.getPixels(into, 0, w, 0, y, w, 1)
+            for (x in 0 until w) {
+                val c = into[x]
+                into[x] = (0xFF shl 24) or (curve[(c shr 16) and 255] shl 16) or
+                    (curve[(c shr 8) and 255] shl 8) or curve[c and 255]
+            }
+        }
 
-        // Downsample 50MP+ cleanly to 25MP, or gently upscale to target HD 25MP only if heap allows
-        if (abs(currentMp - clampedTargetMp) < 1.2f) return source
-        val scale = sqrt(clampedTargetMp / currentMp).coerceIn(0.2f, 1.5f)
-        val outW = (source.width * scale).roundToInt().coerceAtLeast(320)
-        val outH = (source.height * scale).roundToInt().coerceAtLeast(320)
-        return Bitmap.createScaledBitmap(source, outW, outH, true)
+        var prev = IntArray(w)
+        var cur = IntArray(w)
+        var next = IntArray(w)
+        val out = IntArray(w)
+        read(0, cur)
+        cur.copyInto(prev)
+        for (y in 0 until h) {
+            if (y + 1 < h) read(y + 1, next) else cur.copyInto(next)
+            ImageEnhance.sharpenRow(prev, cur, next, out, amount)
+            bitmap.setPixels(out, 0, w, 0, y, w, 1)
+            val free = prev
+            prev = cur
+            cur = next
+            next = free
+        }
     }
 
+    /** Strip-wise bicubic resample to at least [target] pixels, on up to four threads. */
+    private fun resize(source: Bitmap, target: Long): Bitmap {
+        val (dw, dh) = ImageEnhance.sizeFor(source.width, source.height, target)
+        val out = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888)
+        val workers = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        val stripRows = 48
+        var failure: Throwable? = null
+        val threads = List(workers) { worker ->
+            Thread {
+                try {
+                    val dst = IntArray(dw * stripRows)
+                    var top = worker * stripRows
+                    while (top < dh) {
+                        val rows = min(stripRows, dh - top)
+                        val from = ((top + 0.5f) * source.height / dh - 0.5f).toInt().minus(2)
+                            .coerceIn(0, source.height - 1)
+                        val to = ((top + rows - 0.5f) * source.height / dh - 0.5f).toInt().plus(3)
+                            .coerceIn(0, source.height - 1)
+                        val src = IntArray(source.width * (to - from + 1))
+                        synchronized(source) {
+                            source.getPixels(src, 0, source.width, 0, from, source.width, to - from + 1)
+                        }
+                        ImageEnhance.resizeRows(src, source.width, source.height, from, dst, dw, dh, top, rows)
+                        synchronized(out) { out.setPixels(dst, 0, dw, 0, top, dw, rows) }
+                        top += workers * stripRows
+                    }
+                } catch (t: Throwable) {
+                    failure = t
+                }
+            }.apply { start() }
+        }
+        threads.forEach { it.join() }
+        failure?.let { throw it }
+        return out
+    }
+
+    /** Profile and palette colour matrices, then the preset table, all in place. */
+    private fun applyPaletteAndFilter(bitmap: Bitmap, request: ProcessRequest) {
+        val matrix = ColorMatrix(request.palette.matrix())
+        val (saturation, contrast, warmth) = when (request.processingProfile) {
+            PhotoProcessingProfile.NATURAL -> Triple(1.0f, 1.0f, 0f)
+            PhotoProcessingProfile.CRISP_25MP -> Triple(1.05f, 1.04f, 0f)
+            PhotoProcessingProfile.VIVID -> Triple(1.2f, 1.08f, 0f)
+            PhotoProcessingProfile.FILM -> Triple(0.92f, 0.96f, 3f)
+        }
+        val profile = ColorMatrix().apply { setSaturation(saturation) }
+        val offset = (1f - contrast) * 128f
+        profile.postConcat(
+            ColorMatrix(
+                floatArrayOf(
+                    contrast, 0f, 0f, 0f, offset + warmth,
+                    0f, contrast, 0f, 0f, offset,
+                    0f, 0f, contrast, 0f, offset - warmth,
+                    0f, 0f, 0f, 1f, 0f,
+                )
+            )
+        )
+        matrix.preConcat(profile)
+
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(matrix) }
+        val canvas = Canvas(bitmap)
+        var top = 0
+        while (top < bitmap.height) {
+            val rows = min(128, bitmap.height - top)
+            val strip = Bitmap.createBitmap(bitmap, 0, top, bitmap.width, rows)
+                .let { if (it === bitmap) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+            canvas.drawBitmap(strip, 0f, top.toFloat(), paint)
+            strip.recycle()
+            top += rows
+        }
+
+        val filter = request.filter
+        if (filter.id != FilterCatalog.DEFAULT_FILTER.id && request.filterIntensity > 0.01f) {
+            PresetLuts.applyTo(context, bitmap, filter, request.filterIntensity)
+        }
+    }
+
+    /** Keeps the detected subject sharp and blurs everything else. */
     private fun applyPortraitBokeh(
-        source: Bitmap,
+        output: Bitmap,
         config: PortraitConfig,
+        faces: List<Face>,
+        faceScale: Float,
         focusX: Float,
         focusY: Float,
-    ): Bitmap {
-        val w = source.width
-        val h = source.height
-        val output = source.copy(Bitmap.Config.ARGB_8888, true)
-        val canvas = Canvas(output)
+    ): String? {
+        val w = output.width
+        val h = output.height
+        val scale = min(1f, 1024f / max(w, h))
+        val sw = (w * scale).roundToInt()
+        val sh = (h * scale).roundToInt()
+        val small = Bitmap.createScaledBitmap(output, sw, sh, true)
+        val pixels = IntArray(sw * sh)
+        small.getPixels(pixels, 0, sw, 0, 0, sw, sh)
 
-        // Compute normalized aperture blur factor: f/1.0 -> 1.0, f/16.0 -> 0.08
+        val mask = try {
+            SubjectSeparator.foregroundMask(small)
+        } catch (e: Exception) {
+            Log.w("PhotoProcessor", "Subject segmentation unavailable", e)
+            return "no blur: subject detection failed"
+        } finally {
+            if (small !== output) small.recycle()
+        }
+        if (mask.count { it > 0.5f } < mask.size / 100) {
+            return "no blur: no subject found"
+        }
+
+        // Detection coordinates -> full image -> mask.
+        FaceRetouch.protectFaces(mask, sw, sh, faces, faceScale * sw / w)
+
+        val alpha = PortraitMath.shapeAlpha(
+            PortraitMath.refineMask(pixels, mask, sw, sh), config.edgeFeather,
+        )
         val apertureFactor = ((16f - config.apertureFStop) / 15f).coerceIn(0.08f, 1f)
+        val creamy = if (config.bokehStyle == BokehStyle.CREAMY) 1.3f else 1f
+        val radius = (max(sw, sh) * 0.018f * apertureFactor * creamy).roundToInt().coerceAtLeast(1)
+        val bgPixels = PortraitMath.blurBackground(pixels, alpha, sw, sh, radius)
 
-        // Work on a downscaled copy for fast, silky-smooth large-radius optical blur
-        val blurScale = (0.14f + 0.08f * (1f - apertureFactor)).coerceIn(0.12f, 0.24f)
-        val smallW = (w * blurScale).roundToInt().coerceAtLeast(96)
-        val smallH = (h * blurScale).roundToInt().coerceAtLeast(96)
-        val small = Bitmap.createScaledBitmap(source, smallW, smallH, true)
-
-        val blurRadius = (3 + (apertureFactor * 16f)).roundToInt().coerceIn(2, 20)
-        val blurredSmall = fastStackBlur(small, blurRadius)
-        small.recycle()
-
-        // Apply bokeh highlight boost & aperture style rendering on the small blurred background
+        // Aperture-style highlights are drawn on the background only, so they never cover the subject.
         if (config.highlightBoost > 0.04f) {
+            val bg = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
+            bg.setPixels(bgPixels, 0, sw, 0, 0, sw, sh)
             renderSpecularBokehHighlights(
-                canvas = Canvas(blurredSmall),
-                sourceSmall = blurredSmall,
+                canvas = Canvas(bg),
+                sourceSmall = bg,
                 style = config.bokehStyle,
                 intensity = config.highlightBoost * apertureFactor,
                 focusX = focusX,
                 focusY = focusY,
             )
+            bg.getPixels(bgPixels, 0, sw, 0, 0, sw, sh)
+            bg.recycle()
         }
 
-        val blurredFull = Bitmap.createScaledBitmap(blurredSmall, w, h, true)
-        blurredSmall.recycle()
-
-        // Build smooth radial depth mask where center around focus point stays tack-sharp
-        val cx = w * focusX.coerceIn(0.1f, 0.9f)
-        val cy = h * focusY.coerceIn(0.1f, 0.9f)
-        val baseDim = min(w, h).toFloat()
-        val innerRadius = baseDim * config.focusZoneRadius.coerceIn(0.12f, 0.58f)
-        val outerRadius = innerRadius + baseDim * (0.28f + config.edgeFeather * 0.45f)
-
-        val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        // Draw blurred layer into an offscreen mask pass and punch out the sharp subject zone
-        val layerSave = canvas.saveLayer(0f, 0f, w.toFloat(), h.toFloat(), null)
-        canvas.drawBitmap(blurredFull, 0f, 0f, null)
-        blurredFull.recycle()
-
-        maskPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-        maskPaint.shader = RadialGradient(
-            cx,
-            cy,
-            outerRadius,
-            intArrayOf(
-                Color.BLACK,
-                Color.BLACK,
-                Color.argb(120, 0, 0, 0),
-                Color.TRANSPARENT,
-            ),
-            floatArrayOf(
-                0f,
-                (innerRadius / outerRadius).coerceIn(0.05f, 0.85f),
-                ((innerRadius / outerRadius) + (1f - innerRadius / outerRadius) * 0.55f).coerceIn(0.1f, 0.95f),
-                1f,
-            ),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), maskPaint)
-        canvas.restoreToCount(layerSave)
-
-        // Subtle creamy dream glow on subject edges for Creamy style
-        if (config.bokehStyle == BokehStyle.CREAMY && apertureFactor > 0.35f) {
-            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                alpha = (apertureFactor * 28f).roundToInt()
-            }
-            val glowSmall = Bitmap.createScaledBitmap(source, smallW, smallH, true)
-            val glowBlur = fastStackBlur(glowSmall, 10)
-            glowSmall.recycle()
-            canvas.drawBitmap(glowBlur, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), glowPaint)
-            glowBlur.recycle()
+        val strip = IntArray(w * 64)
+        var top = 0
+        while (top < h) {
+            val rows = min(64, h - top)
+            output.getPixels(strip, 0, w, 0, top, w, rows)
+            PortraitMath.composite(strip, w, h, top, rows, bgPixels, alpha, sw, sh)
+            output.setPixels(strip, 0, w, 0, top, w, rows)
+            top += rows
         }
 
-        // Optical Vignette
         if (config.vignetteStrength > 0.02f) {
-            val vigRadius = hypot(w.toFloat(), h.toFloat()) * 0.58f
-            val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = RadialGradient(
-                    cx,
-                    cy,
-                    vigRadius,
+                    w * focusX, h * focusY, hypot(w.toFloat(), h.toFloat()) * 0.58f,
                     intArrayOf(
                         Color.TRANSPARENT,
                         Color.TRANSPARENT,
@@ -398,10 +518,9 @@ class PhotoProcessor(private val context: Context) {
                     Shader.TileMode.CLAMP,
                 )
             }
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), vigPaint)
+            Canvas(output).drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
         }
-
-        return output
+        return null
     }
 
     private fun renderSpecularBokehHighlights(
@@ -515,83 +634,6 @@ class PhotoProcessor(private val context: Context) {
         canvas.drawPath(path, paint)
     }
 
-    private fun applyProfileAndFilter(
-        source: Bitmap,
-        profile: PhotoProcessingProfile,
-        filter: CameraFilter,
-        intensity: Float,
-        palette: ColorPalette,
-    ): Bitmap {
-        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-
-        // Compose processing profile tuning matrix
-        val profileMatrix = ColorMatrix()
-        when (profile) {
-            PhotoProcessingProfile.NATURAL -> {
-                profileMatrix.setSaturation(1.03f)
-            }
-            PhotoProcessingProfile.CRISP_25MP -> {
-                profileMatrix.setSaturation(1.08f)
-                val contrast = 1.07f
-                val off = (1f - contrast) * 128f
-                profileMatrix.postConcat(
-                    ColorMatrix(
-                        floatArrayOf(
-                            contrast, 0f, 0f, 0f, off + 2f,
-                            0f, contrast, 0f, 0f, off + 2f,
-                            0f, 0f, contrast, 0f, off + 2f,
-                            0f, 0f, 0f, 1f, 0f,
-                        )
-                    )
-                )
-            }
-            PhotoProcessingProfile.VIVID -> {
-                profileMatrix.setSaturation(1.24f)
-                val contrast = 1.11f
-                val off = (1f - contrast) * 128f
-                profileMatrix.postConcat(
-                    ColorMatrix(
-                        floatArrayOf(
-                            contrast, 0f, 0f, 0f, off + 3f,
-                            0f, contrast, 0f, 0f, off + 3f,
-                            0f, 0f, contrast, 0f, off + 3f,
-                            0f, 0f, 0f, 1f, 0f,
-                        )
-                    )
-                )
-            }
-            PhotoProcessingProfile.FILM -> {
-                profileMatrix.setSaturation(0.92f)
-                val contrast = 0.96f
-                val off = (1f - contrast) * 128f + 6f
-                profileMatrix.postConcat(
-                    ColorMatrix(
-                        floatArrayOf(
-                            contrast * 1.03f, 0f, 0f, 0f, off + 3f,
-                            0f, contrast * 1.00f, 0f, 0f, off,
-                            0f, 0f, contrast * 0.94f, 0f, off - 2f,
-                            0f, 0f, 0f, 1f, 0f,
-                        )
-                    )
-                )
-            }
-        }
-
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(profileMatrix)
-        }
-        canvas.drawBitmap(source, 0f, 0f, paint)
-
-        // Preset colour/tone table, vignette and grain, blended by user intensity
-        val hasFilter = filter.id != FilterCatalog.DEFAULT_FILTER.id && intensity > 0.01f
-        if (hasFilter || !palette.isNeutral) {
-            PresetLuts.applyTo(context, out, filter, intensity, palette)
-        }
-
-        return out
-    }
-
     private fun applyOpticalWatermark(source: Bitmap, request: ProcessRequest): Bitmap {
         val barHeight = (min(source.width, source.height) * 0.078f).roundToInt().coerceAtLeast(72)
         val out = Bitmap.createBitmap(source.width, source.height + barHeight, Bitmap.Config.ARGB_8888)
@@ -671,7 +713,7 @@ class PhotoProcessor(private val context: Context) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.MIME_TYPE, if (fileName.endsWith(".heic")) "image/heic" else "image/jpeg")
             put(MediaStore.Images.Media.WIDTH, width)
             put(MediaStore.Images.Media.HEIGHT, height)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -727,126 +769,7 @@ class PhotoProcessor(private val context: Context) {
         )
     }
 
-    /**
-     * Memory-efficient Stack Blur approximation (Mario Klingemann algorithm) for silky optical bokeh.
-     */
-    private fun fastStackBlur(bitmap: Bitmap, radius: Int): Bitmap {
-        val w = bitmap.width
-        val h = bitmap.height
-        val pix = IntArray(w * h)
-        bitmap.getPixels(pix, 0, w, 0, 0, w, h)
-
-        val wm = w - 1
-        val hm = h - 1
-        val wh = w * h
-        val div = radius + radius + 1
-
-        val r = IntArray(wh)
-        val g = IntArray(wh)
-        val b = IntArray(wh)
-        var rsum: Int
-        var gsum: Int
-        var bsum: Int
-        var p: Int
-        var yp: Int
-        var yi = 0
-        var yw = 0
-
-        val vmin = IntArray(max(w, h))
-        var divsum = (div + 1) shr 1
-        divsum *= divsum
-        val dv = IntArray(256 * divsum)
-        for (i in 0 until 256 * divsum) dv[i] = i / divsum
-
-        val stack = Array(div) { IntArray(3) }
-        var stackpointer: Int
-        var stackstart: Int
-        var sir: IntArray
-        val r1 = radius + 1
-        var rbs: Int
-
-        for (y in 0 until h) {
-            rsum = 0; gsum = 0; bsum = 0
-            var rin = 0; var gin = 0; var bin = 0
-            var rout = 0; var gout = 0; var bout = 0
-            for (i in -radius..radius) {
-                p = pix[yi + min(wm, max(i, 0))]
-                sir = stack[i + radius]
-                sir[0] = (p and 0xff0000) shr 16
-                sir[1] = (p and 0x00ff00) shr 8
-                sir[2] = p and 0x0000ff
-                rbs = r1 - abs(i)
-                rsum += sir[0] * rbs; gsum += sir[1] * rbs; bsum += sir[2] * rbs
-                if (i > 0) {
-                    rin += sir[0]; gin += sir[1]; bin += sir[2]
-                } else {
-                    rout += sir[0]; gout += sir[1]; bout += sir[2]
-                }
-            }
-            stackpointer = radius
-            for (x in 0 until w) {
-                r[yi] = dv[rsum]; g[yi] = dv[gsum]; b[yi] = dv[bsum]
-                rsum -= rout; gsum -= gout; bsum -= bout
-                stackstart = stackpointer - radius + div
-                sir = stack[stackstart % div]
-                rout -= sir[0]; gout -= sir[1]; bout -= sir[2]
-                if (y == 0) vmin[x] = min(x + radius + 1, wm)
-                p = pix[yw + vmin[x]]
-                sir[0] = (p and 0xff0000) shr 16
-                sir[1] = (p and 0x00ff00) shr 8
-                sir[2] = p and 0x0000ff
-                rin += sir[0]; gin += sir[1]; bin += sir[2]
-                rsum += rin; gsum += gin; bsum += bin
-                stackpointer = (stackpointer + 1) % div
-                sir = stack[stackpointer % div]
-                rout += sir[0]; gout += sir[1]; bout += sir[2]
-                rin -= sir[0]; gin -= sir[1]; bin -= sir[2]
-                yi++
-            }
-            yw += w
-        }
-
-        for (x in 0 until w) {
-            rsum = 0; gsum = 0; bsum = 0
-            var rin = 0; var gin = 0; var bin = 0
-            var rout = 0; var gout = 0; var bout = 0
-            yp = -radius * w
-            for (i in -radius..radius) {
-                yi = max(0, yp) + x
-                sir = stack[i + radius]
-                sir[0] = r[yi]; sir[1] = g[yi]; sir[2] = b[yi]
-                rbs = r1 - abs(i)
-                rsum += r[yi] * rbs; gsum += g[yi] * rbs; bsum += b[yi] * rbs
-                if (i > 0) {
-                    rin += sir[0]; gin += sir[1]; bin += sir[2]
-                } else {
-                    rout += sir[0]; gout += sir[1]; bout += sir[2]
-                }
-                if (i < hm) yp += w
-            }
-            yi = x
-            stackpointer = radius
-            for (y in 0 until h) {
-                pix[yi] = (0xff000000.toInt()) or (dv[rsum] shl 16) or (dv[gsum] shl 8) or dv[bsum]
-                rsum -= rout; gsum -= gout; bsum -= bout
-                stackstart = stackpointer - radius + div
-                sir = stack[stackstart % div]
-                rout -= sir[0]; gout -= sir[1]; bout -= sir[2]
-                if (x == 0) vmin[y] = min(y + r1, hm) * w
-                p = x + vmin[y]
-                sir[0] = r[p]; sir[1] = g[p]; sir[2] = b[p]
-                rin += sir[0]; gin += sir[1]; bin += sir[2]
-                rsum += rin; gsum += gin; bsum += bin
-                stackpointer = (stackpointer + 1) % div
-                sir = stack[stackpointer % div]
-                rout += sir[0]; gout += sir[1]; bout += sir[2]
-                rin -= sir[0]; gin -= sir[1]; bin -= sir[2]
-                yi += w
-            }
-        }
-
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        out.setPixels(pix, 0, w, 0, 0, w, h)
-        return out
+    private companion object {
+        const val TARGET_PIXELS = 25_000_000L
     }
 }

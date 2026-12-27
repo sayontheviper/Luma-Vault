@@ -103,7 +103,7 @@ class GalleryRepository(private val context: Context) {
 
     fun sharePhoto(uri: Uri) {
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
+            type = context.contentResolver.getType(uri) ?: "image/*"
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -115,7 +115,7 @@ class GalleryRepository(private val context: Context) {
 
     fun openExternal(uri: Uri) {
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "image/jpeg")
+            setDataAndType(uri, context.contentResolver.getType(uri) ?: "image/*")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
