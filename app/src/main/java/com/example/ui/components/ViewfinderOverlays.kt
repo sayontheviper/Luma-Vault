@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
 import com.example.model.AspectRatioOption
-import com.example.model.CameraMode
 import com.example.model.GridOverlayStyle
 import com.example.ui.theme.LumaGold
 import com.example.ui.theme.LumaGoldBright
@@ -70,7 +69,6 @@ fun ViewfinderOverlays(
     guideOrientation: Int,
     showHorizonLevel: Boolean,
     rollAngleDegrees: Float,
-    mode: CameraMode,
     focusX: Float,
     focusY: Float,
     showFocusReticle: Boolean,

@@ -124,7 +124,7 @@ fun Modifier.liquidGlassSheet(
 @Composable
 fun LumaIrisShutterButton(
     isCapturing: Boolean,
-    isPortraitMode: Boolean,
+    isLightingActive: Boolean,
     is25MpActive: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -197,7 +197,7 @@ fun LumaIrisShutterButton(
 
             // Gold or Ivory bezel ring
             val ringColor = when {
-                isPortraitMode -> LumaGoldBright
+                isLightingActive -> LumaGoldBright
                 is25MpActive -> LumaGold
                 else -> IvoryWhite
             }
@@ -245,7 +245,7 @@ fun LumaIrisShutterButton(
                     drawPath(p, color = ObsidianBlack.copy(alpha = 0.14f))
                 }
                 drawCircle(
-                    color = if (isPortraitMode || is25MpActive) LumaGold.copy(alpha = 0.65f) else ObsidianBlack.copy(alpha = 0.22f),
+                    color = if (isLightingActive || is25MpActive) LumaGold.copy(alpha = 0.65f) else ObsidianBlack.copy(alpha = 0.22f),
                     radius = irisInner * 0.88f,
                     center = center,
                     style = Stroke(width = 1.4.dp.toPx()),

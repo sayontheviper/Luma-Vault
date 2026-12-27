@@ -59,7 +59,7 @@ import com.example.ui.theme.StatusEmerald
 
 /**
  * Clean translucent liquid glass top bar providing instant one-tap access to Flash/Always-On,
- * Aspect Ratio, Resolution (12MP / 25MP), Front Mirror toggle, and Settings.
+ * Aspect Ratio, Resolution (default / 25MP), Front Mirror toggle, and Settings.
  */
 @Composable
 fun TopControlBar(
@@ -135,9 +135,13 @@ fun TopControlBar(
                 onClick = onToggleFramingPanel,
             )
 
-            // Resolution Pill (12MP / 25MP)
+            // Resolution Pill (default / 25MP)
             GlassQuickLabelPill(
-                label = uiState.resolutionMode.label,
+                label = if (uiState.resolutionMode == ResolutionMode.MP_12 && uiState.captureMegapixels > 0f) {
+                    String.format(java.util.Locale.US, "%.1fMP", uiState.captureMegapixels)
+                } else {
+                    uiState.resolutionMode.label
+                },
                 icon = Icons.Outlined.HighQuality,
                 active = uiState.resolutionMode == ResolutionMode.MP_25,
                 highlightDot = uiState.activeLensSupports50Mp && uiState.resolutionMode == ResolutionMode.MP_25,
@@ -271,11 +275,7 @@ fun OpticalTelemetryRibbon(
                     .background(Color.White.copy(alpha = 0.25f))
             )
             Text(
-                text = if (uiState.mode == com.example.model.CameraMode.PORTRAIT) {
-                    "f/${String.format(java.util.Locale.US, "%.1f", uiState.portraitConfig.apertureFStop)}"
-                } else {
-                    "f/${String.format(java.util.Locale.US, "%.1f", lens.apertureFStop)}"
-                },
+                text = "f/${String.format(java.util.Locale.US, "%.1f", lens.apertureFStop)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = IvoryWhite,
             )

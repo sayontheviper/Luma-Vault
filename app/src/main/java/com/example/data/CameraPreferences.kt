@@ -15,6 +15,7 @@ import com.example.model.AspectRatioOption
 import com.example.model.GridOverlayStyle
 import com.example.model.PhotoProcessingProfile
 import com.example.model.ColorPalette
+import com.example.model.ColorStyle
 import com.example.model.ResolutionMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -68,9 +69,16 @@ class CameraPreferences(private val context: Context) {
             resolutionMode = prefs[Keys.RESOLUTION]?.let { name ->
                 ResolutionMode.entries.firstOrNull { it.name == name }
             } ?: ResolutionMode.MP_25,
-            palette = prefs[Keys.PALETTE]?.split(',')?.mapNotNull { it.toIntOrNull() }
-                ?.takeIf { it.size == 4 }
-                ?.let { ColorPalette(it[0], it[1], it[2], it[3]) } ?: ColorPalette(),
+            palette = prefs[Keys.PALETTE]?.split(',')?.takeIf { it.size == 4 }?.let { parts ->
+                ColorStyle.entries.firstOrNull { it.name == parts[0] }?.let { style ->
+                    ColorPalette(
+                        style,
+                        (parts[1].toIntOrNull() ?: 0).coerceIn(-100, 100),
+                        (parts[2].toIntOrNull() ?: 0).coerceIn(-100, 100),
+                        (parts[3].toIntOrNull() ?: 100).coerceIn(0, 100),
+                    )
+                }
+            } ?: ColorPalette(),
             processingProfile = prefs[Keys.PROFILE]?.let { name ->
                 PhotoProcessingProfile.entries.firstOrNull { it.name == name }
             } ?: PhotoProcessingProfile.CRISP_25MP,
@@ -105,7 +113,7 @@ class CameraPreferences(private val context: Context) {
 
     suspend fun setPalette(p: ColorPalette) {
         context.lumaDataStore.edit {
-            it[Keys.PALETTE] = "${p.temperature},${p.tint},${p.saturation},${p.contrast}"
+            it[Keys.PALETTE] = "${p.style.name},${p.color},${p.tone},${p.strength}"
         }
     }
 

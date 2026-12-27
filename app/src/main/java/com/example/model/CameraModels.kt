@@ -3,9 +3,12 @@ package com.example.model
 import android.net.Uri
 import android.util.Size
 
-enum class CameraMode(val label: String) {
-    PHOTO("PHOTO"),
-    PORTRAIT("PORTRAIT"),
+/** Face lighting applied when the photo is taken. */
+enum class LightingMode(val label: String, val title: String) {
+    OFF("PHOTO", "Photo"),
+    NATURAL("NATURAL", "Natural Light"),
+    STUDIO("STUDIO", "Studio Light"),
+    CONTOUR("CONTOUR", "Contour Light"),
 }
 
 enum class AspectRatioOption(val label: String, val subtitle: String, val ratioWidth: Float, val ratioHeight: Float) {
@@ -26,7 +29,7 @@ enum class FlashModeOption(val label: String) {
 }
 
 enum class ResolutionMode(val label: String, val targetMegapixels: Float) {
-    MP_12("12MP", 12.0f),
+    MP_12("DEFAULT", 12.5f),
     MP_25("25MP", 25.0f),
 }
 
@@ -45,15 +48,6 @@ enum class GridOverlayStyle(val label: String, val subtitle: String) {
     SPIRAL("Spiral", "Fibonacci"),
     TRIANGLE("Triangle", "Diagonal"),
     CROSSHAIR("Center", "Crosshair"),
-}
-
-enum class BokehStyle(val label: String, val description: String) {
-    NATURAL("Natural", "Smooth circular optical disc"),
-    CREAMY("Creamy", "Velvet painterly falloff"),
-    SWIRLY("Swirly", "Petzval curved swirl highlights"),
-    HEXAGON("Hexagon", "6-blade cinema aperture"),
-    ANAMORPHIC("Anamorphic", "Oval horizontal widescreen"),
-    STARBURST("Starburst", "Crisp specular star diffraction"),
 }
 
 enum class FilterCategory(val label: String) {
@@ -82,15 +76,6 @@ data class CameraFilter(
     override fun equals(other: Any?): Boolean = other is CameraFilter && id == other.id
     override fun hashCode(): Int = id.hashCode()
 }
-
-data class PortraitConfig(
-    val bokehStyle: BokehStyle = BokehStyle.NATURAL,
-    val apertureFStop: Float = 2.0f, // f/1.0 (strongest) .. f/16.0 (sharp)
-    val edgeFeather: Float = 0.55f, // 0.15 .. 1.0
-    val highlightBoost: Float = 0.45f, // 0.0 .. 1.0
-    val skinSmoothing: Float = 0.40f, // 0.0 .. 1.0
-    val vignetteStrength: Float = 0.22f, // 0.0 .. 0.85
-)
 
 enum class LensType(val shortName: String) {
     ULTRA_WIDE("UW"),
@@ -135,7 +120,7 @@ enum class ActivePanel {
     NONE,
     FRAMING,
     FILTERS,
-    PORTRAIT,
+    PALETTE,
     SETTINGS,
 }
 
@@ -143,7 +128,7 @@ data class CameraUiState(
     val isCameraReady: Boolean = false,
     val isCapturing: Boolean = false,
     val isProcessing: Boolean = false,
-    val mode: CameraMode = CameraMode.PHOTO,
+    val lighting: LightingMode = LightingMode.OFF,
     val isFrontCamera: Boolean = false,
     val mirrorFrontPhotos: Boolean = true,
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
@@ -170,7 +155,6 @@ data class CameraUiState(
     val selectedCategory: FilterCategory = FilterCategory.CAMERA,
     val selectedFilter: CameraFilter = FilterCatalog.DEFAULT_FILTER,
     val filterIntensity: Float = 1f,
-    val portraitConfig: PortraitConfig = PortraitConfig(),
     val palette: ColorPalette = ColorPalette(),
     val focusPointX: Float = 0.5f, // normalized 0..1
     val focusPointY: Float = 0.44f, // normalized 0..1
@@ -194,7 +178,11 @@ data class CameraUiState(
         get() {
             val lens = activeLens ?: return "—"
             return when (resolutionMode) {
-                ResolutionMode.MP_12 -> "12 MP"
+                ResolutionMode.MP_12 -> if (captureMegapixels > 0f) {
+                    String.format(java.util.Locale.US, "%.1f MP", captureMegapixels)
+                } else {
+                    "Default"
+                }
                 ResolutionMode.MP_25 -> "25 MP"
             }
         }

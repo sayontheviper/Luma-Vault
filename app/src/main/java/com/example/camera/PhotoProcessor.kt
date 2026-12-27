@@ -25,15 +25,13 @@ import android.provider.MediaStore
 import android.util.Log
 import com.google.mlkit.vision.face.Face
 import com.example.model.AspectRatioOption
-import com.example.model.BokehStyle
 import com.example.model.CameraFilter
-import com.example.model.CameraMode
 import com.example.model.CapturedPhoto
 import com.example.model.ColorPalette
 import com.example.model.FilterCatalog
+import com.example.model.LightingMode
 import com.example.model.HardwareLens
 import com.example.model.PhotoProcessingProfile
-import com.example.model.PortraitConfig
 import com.example.model.ResolutionMode
 import com.example.model.WatermarkConfig
 import com.example.model.WatermarkStyle
@@ -61,7 +59,7 @@ import kotlin.math.sqrt
  *  - 50MP -> 25MP supersampling (or crisp high-res targeting)
  *  - Tonal curve & processing profiles (Natural / Crisp 25MP / Vivid / Film)
  *  - Fast strip-based unsharp mask sharpening for razor 25MP micro-contrast
- *  - Full Portrait bokeh rendering (6 optical bokeh styles + highlight boost + depth zone)
+ *  - Natural, studio and contour face lighting
  *  - Preset lookup table with vignette and grain
  *  - Optional Luma Vault optical watermark strip
  *  - Zero-permission MediaStore saving to DCIM/LumaVault with preserved EXIF tags
@@ -75,11 +73,8 @@ class PhotoProcessor(private val context: Context) {
         val aspectRatio: AspectRatioOption,
         val resolutionMode: ResolutionMode,
         val processingProfile: PhotoProcessingProfile,
-        val mode: CameraMode,
-        val portraitConfig: PortraitConfig,
+        val lighting: LightingMode,
         val palette: ColorPalette,
-        val focusPointX: Float,
-        val focusPointY: Float,
         val filter: CameraFilter,
         val filterIntensity: Float,
         val activeLens: HardwareLens?,
@@ -114,7 +109,7 @@ class PhotoProcessor(private val context: Context) {
         return saveToMediaStore(
             request.rawFile, name,
             if (rotated) height else width, if (rotated) width else height,
-            request.copy(filter = FilterCatalog.DEFAULT_FILTER, mode = CameraMode.PHOTO),
+            request.copy(filter = FilterCatalog.DEFAULT_FILTER, lighting = LightingMode.OFF),
         ).copy(note = "original camera file, no effects (not enough memory to edit)")
     }
 
@@ -144,35 +139,23 @@ class PhotoProcessor(private val context: Context) {
             // 3. Denoise, sharpen and tone at native resolution, before any resampling
             enhance(working, request.processingProfile)
 
-            // 4. Portrait: face retouch, then subject separation
-            if (request.mode == CameraMode.PORTRAIT) {
+            // 4. Face lighting
+            if (request.lighting != LightingMode.OFF) {
                 val faces = FaceRetouch.detect(working)
                 val faceScale = max(1f, max(working.width, working.height) / 1280f)
-                if (request.portraitConfig.skinSmoothing > 0.01f) {
-                    FaceRetouch.apply(working, faces, faceScale, request.portraitConfig.skinSmoothing)
+                FaceLighting.apply(working, faces, faceScale, request.lighting)
+                if (faces.isEmpty() && request.lighting != LightingMode.NATURAL) {
+                    note = "no face found, ${request.lighting.title} not applied"
                 }
-                note = applyPortraitBokeh(
-                    output = working,
-                    config = request.portraitConfig,
-                    faces = faces,
-                    faceScale = faceScale,
-                    focusX = request.focusPointX,
-                    focusY = request.focusPointY,
-                )
             }
 
-            // 5. Exact output size: 12MP never enlarges, 25MP is always delivered
+            // 5. Default keeps the camera's own pixels; 25MP is always delivered at 25MP
             val pixels = working.width.toLong() * working.height
-            val target = if (request.resolutionMode == ResolutionMode.MP_12) {
-                min(12_000_000L, pixels)
-            } else {
-                TARGET_PIXELS
-            }
-            if (abs(pixels - target) > 100_000L || pixels < target) {
-                if (rawPixels < target && note == null) {
+            if (request.resolutionMode == ResolutionMode.MP_25 && abs(pixels - TARGET_PIXELS) > 100_000L) {
+                if (rawPixels < TARGET_PIXELS && note == null) {
                     note = "phone gave the app ${String.format(Locale.US, "%.1f", rawPixels / 1_000_000f)}MP, enlarged"
                 }
-                val resized = resize(working, target)
+                val resized = resize(working, TARGET_PIXELS)
                 working.recycle()
                 working = resized
             }
@@ -227,7 +210,9 @@ class PhotoProcessor(private val context: Context) {
 
     /** Enough pixels that the frame still holds the output size after the aspect crop. */
     private fun decodePixels(request: ProcessRequest): Long {
-        val output = if (request.resolutionMode == ResolutionMode.MP_12) 12_000_000L else TARGET_PIXELS
+        // Default: take the frame as the camera delivers it
+        if (request.resolutionMode == ResolutionMode.MP_12) return Long.MAX_VALUE / 200
+        val output = TARGET_PIXELS
         val option = request.aspectRatio
         // Long side over short side of the requested frame
         val ratio = if (option == AspectRatioOption.FULL) {
@@ -463,222 +448,6 @@ class PhotoProcessor(private val context: Context) {
         }
     }
 
-    /** Keeps the detected subject sharp and blurs everything else. */
-    private fun applyPortraitBokeh(
-        output: Bitmap,
-        config: PortraitConfig,
-        faces: List<Face>,
-        faceScale: Float,
-        focusX: Float,
-        focusY: Float,
-    ): String? {
-        val w = output.width
-        val h = output.height
-        val scale = min(1f, 1536f / max(w, h))
-        val sw = (w * scale).roundToInt()
-        val sh = (h * scale).roundToInt()
-        val small = Bitmap.createScaledBitmap(output, sw, sh, true)
-        val pixels = IntArray(sw * sh)
-        small.getPixels(pixels, 0, sw, 0, 0, sw, sh)
-
-        val segmented = try {
-            SubjectSeparator.segment(context, small)
-        } catch (e: Exception) {
-            Log.w("PhotoProcessor", "Subject segmentation unavailable", e)
-            if (small !== output) small.recycle()
-            return "no blur: subject detection failed"
-        }
-        val mask = segmented.mask
-        if (mask.count { it > 0.5f } < mask.size / 100) {
-            if (small !== output) small.recycle()
-            return "no blur: no subject found"
-        }
-
-        // Detection coordinates -> full image -> mask.
-        FaceRetouch.protectFaces(mask, sw, sh, faces, faceScale * sw / w)
-
-        val (coefA, coefB) = PortraitMath.edgeCoefficients(pixels, mask, sw, sh, r = 8, eps = 0.0004f)
-
-        // The background is soft anyway, so it is blurred at a smaller size than the edge.
-        val bgScale = min(1f, 1280f / max(sw, sh))
-        val bw = (sw * bgScale).roundToInt()
-        val bh = (sh * bgScale).roundToInt()
-        val smaller = Bitmap.createScaledBitmap(small, bw, bh, true)
-        val bgSource = IntArray(bw * bh)
-        smaller.getPixels(bgSource, 0, bw, 0, 0, bw, bh)
-        if (smaller !== small) smaller.recycle()
-        if (small !== output) small.recycle()
-
-        val alpha = FloatArray(sw * sh) {
-            PortraitMath.shape(coefA[it] * PortraitMath.luminance(pixels[it]) + coefB[it], config.edgeFeather)
-        }
-        // Widened slightly so subject colour cannot bleed into the blur as a halo.
-        val bgAlpha = PortraitMath.resample(alpha, sw, sh, bw, bh)
-        val spread = PortraitMath.boxMean(bgAlpha, bw, bh, 3)
-        for (i in bgAlpha.indices) bgAlpha[i] = max(bgAlpha[i], min(1f, spread[i] * 2.5f))
-
-        val apertureFactor = ((16f - config.apertureFStop) / 15f).coerceIn(0.08f, 1f)
-        val creamy = if (config.bokehStyle == BokehStyle.CREAMY) 1.3f else 1f
-        val radius = (max(bw, bh) * 0.018f * apertureFactor * creamy).roundToInt().coerceAtLeast(1)
-        val bgPixels = PortraitMath.blurBackground(bgSource, bgAlpha, bw, bh, radius)
-
-        // Aperture-style highlights are drawn on the background only, so they never cover the subject.
-        if (config.highlightBoost > 0.04f) {
-            val bg = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            bg.setPixels(bgPixels, 0, bw, 0, 0, bw, bh)
-            renderSpecularBokehHighlights(
-                canvas = Canvas(bg),
-                sourceSmall = bg,
-                style = config.bokehStyle,
-                intensity = config.highlightBoost * apertureFactor,
-                focusX = focusX,
-                focusY = focusY,
-            )
-            bg.getPixels(bgPixels, 0, bw, 0, 0, bw, bh)
-            bg.recycle()
-        }
-
-        val strip = IntArray(w * 64)
-        var top = 0
-        while (top < h) {
-            val rows = min(64, h - top)
-            output.getPixels(strip, 0, w, 0, top, w, rows)
-            PortraitMath.composite(
-                strip, w, h, top, rows, bgPixels, bw, bh, coefA, coefB, sw, sh, config.edgeFeather,
-            )
-            output.setPixels(strip, 0, w, 0, top, w, rows)
-            top += rows
-        }
-
-        if (config.vignetteStrength > 0.02f) {
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    w * focusX, h * focusY, hypot(w.toFloat(), h.toFloat()) * 0.58f,
-                    intArrayOf(
-                        Color.TRANSPARENT,
-                        Color.TRANSPARENT,
-                        Color.argb((config.vignetteStrength * 185f).roundToInt().coerceIn(0, 220), 6, 6, 10),
-                    ),
-                    floatArrayOf(0f, 0.55f, 1f),
-                    Shader.TileMode.CLAMP,
-                )
-            }
-            Canvas(output).drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
-        }
-        return if (segmented.basic) "basic portrait model used (large model could not run)" else null
-    }
-
-    private fun renderSpecularBokehHighlights(
-        canvas: Canvas,
-        sourceSmall: Bitmap,
-        style: BokehStyle,
-        intensity: Float,
-        focusX: Float,
-        focusY: Float,
-    ) {
-        val w = sourceSmall.width
-        val h = sourceSmall.height
-        val step = max(6, min(w, h) / 28)
-        val pixels = IntArray(w * h)
-        sourceSmall.getPixels(pixels, 0, w, 0, 0, w, h)
-
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.style = Paint.Style.FILL
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
-        }
-
-        val cx = w * focusX
-        val cy = h * focusY
-        val baseDiscRadius = max(3f, min(w, h) * 0.022f)
-
-        var y = step
-        while (y < h - step) {
-            var x = step
-            while (x < w - step) {
-                val c = pixels[y * w + x]
-                val r = Color.red(c)
-                val g = Color.green(c)
-                val b = Color.blue(c)
-                val luma = 0.299f * r + 0.587f * g + 0.114f * b
-                val distNorm = hypot(x - cx, y - cy) / (min(w, h) * 0.55f)
-                if (luma > 205f && distNorm > 0.42f) {
-                    val alpha = ((luma - 205f) / 50f * intensity * 92f).roundToInt().coerceIn(8, 120)
-                    paint.color = Color.argb(alpha, min(255, r + 15), min(255, g + 15), min(255, b + 15))
-                    val rad = baseDiscRadius * (0.7f + 0.65f * distNorm.coerceAtMost(1.4f))
-
-                    when (style) {
-                        BokehStyle.NATURAL -> {
-                            canvas.drawCircle(x.toFloat(), y.toFloat(), rad, paint)
-                        }
-                        BokehStyle.CREAMY -> {
-                            canvas.drawCircle(x.toFloat(), y.toFloat(), rad * 1.25f, paint)
-                        }
-                        BokehStyle.HEXAGON -> {
-                            drawPolygonBokeh(canvas, x.toFloat(), y.toFloat(), rad * 1.05f, 6, paint)
-                        }
-                        BokehStyle.ANAMORPHIC -> {
-                            val oval = RectF(x - rad * 1.65f, y - rad * 0.62f, x + rad * 1.65f, y + rad * 0.62f)
-                            canvas.drawOval(oval, paint)
-                        }
-                        BokehStyle.SWIRLY -> {
-                            val angle = kotlin.math.atan2(y - cy, x - cx) + (Math.PI / 2.0).toFloat()
-                            canvas.save()
-                            canvas.translate(x.toFloat(), y.toFloat())
-                            canvas.rotate(Math.toDegrees(angle.toDouble()).toFloat())
-                            val catEye = RectF(-rad * 1.45f, -rad * 0.58f, rad * 1.45f, rad * 0.58f)
-                            canvas.drawOval(catEye, paint)
-                            canvas.restore()
-                        }
-                        BokehStyle.STARBURST -> {
-                            drawStarburstBokeh(canvas, x.toFloat(), y.toFloat(), rad * 1.45f, paint)
-                        }
-                    }
-                }
-                x += step
-            }
-            y += step
-        }
-    }
-
-    private fun drawPolygonBokeh(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        sides: Int,
-        paint: Paint,
-    ) {
-        val path = Path()
-        for (i in 0 until sides) {
-            val angle = (Math.PI * 2.0 * i / sides) - Math.PI / 6.0
-            val px = cx + (cos(angle) * radius).toFloat()
-            val py = cy + (sin(angle) * radius).toFloat()
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        path.close()
-        canvas.drawPath(path, paint)
-    }
-
-    private fun drawStarburstBokeh(
-        canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
-        paint: Paint,
-    ) {
-        val path = Path()
-        val points = 6
-        for (i in 0 until points * 2) {
-            val r = if (i % 2 == 0) radius else radius * 0.28f
-            val angle = Math.PI * i / points
-            val px = cx + (cos(angle) * r).toFloat()
-            val py = cy + (sin(angle) * r).toFloat()
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-        }
-        path.close()
-        canvas.drawPath(path, paint)
-    }
-
     private fun applyOpticalWatermark(source: Bitmap, request: ProcessRequest): Bitmap {
         val barHeight = (min(source.width, source.height) * 0.078f).roundToInt().coerceAtLeast(72)
         val out = Bitmap.createBitmap(source.width, source.height + barHeight, Bitmap.Config.ARGB_8888)
@@ -711,7 +480,7 @@ class PhotoProcessor(private val context: Context) {
             if (stamp.isNotEmpty()) append("$stamp  ·  ")
             if (lens != null) append("${lens.equiv35mm}mm  f/${String.format(Locale.US, "%.1f", lens.apertureFStop)}  ")
             append(mp)
-            if (request.mode == CameraMode.PORTRAIT) append("  ·  ${request.portraitConfig.bokehStyle.label}")
+            if (request.lighting != LightingMode.OFF) append("  ·  ${request.lighting.title}")
             if (request.filter.id != FilterCatalog.DEFAULT_FILTER.id) append("  ·  ${request.filter.name}")
         }
         val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -742,12 +511,12 @@ class PhotoProcessor(private val context: Context) {
             exif.setAttribute(ExifInterface.TAG_IMAGE_LENGTH, height.toString())
             exif.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
             request.activeLens?.let { lens ->
-                val fNum = if (request.mode == CameraMode.PORTRAIT) request.portraitConfig.apertureFStop else lens.apertureFStop
+                val fNum = lens.apertureFStop
                 exif.setAttribute(ExifInterface.TAG_F_NUMBER, String.format(Locale.US, "%.2f", fNum))
                 exif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "${(lens.focalLengthMm * 100).roundToInt()}/100")
                 exif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, lens.equiv35mm.toString())
             }
-            val comment = "Mode=${request.mode.label}; Filter=${request.filter.name}; Res=${request.resolutionMode.label}; Profile=${request.processingProfile.label}"
+            val comment = "Light=${request.lighting.title}; Filter=${request.filter.name}; Res=${request.resolutionMode.label}; Profile=${request.processingProfile.label}"
             exif.setAttribute(ExifInterface.TAG_USER_COMMENT, comment)
             exif.saveAttributes()
         } catch (_: Exception) {
@@ -800,8 +569,8 @@ class PhotoProcessor(private val context: Context) {
         val exifSummary = buildString {
             request.activeLens?.let { append("${it.equiv35mm}mm · ") }
             append(mpLabel)
-            if (request.mode == CameraMode.PORTRAIT) {
-                append(" · f/${String.format(Locale.US, "%.1f", request.portraitConfig.apertureFStop)}")
+            if (request.lighting != LightingMode.OFF) {
+                append(" · ${request.lighting.title}")
             }
             if (request.filter.id != FilterCatalog.DEFAULT_FILTER.id) {
                 append(" · ${request.filter.name}")

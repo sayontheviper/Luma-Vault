@@ -21,11 +21,10 @@ import com.example.data.CameraPreferences
 import com.example.data.GalleryRepository
 import com.example.model.ActivePanel
 import com.example.model.AspectRatioOption
-import com.example.model.BokehStyle
 import com.example.model.CameraFilter
-import com.example.model.CameraMode
 import com.example.model.CameraUiState
 import com.example.model.ColorPalette
+import com.example.model.LightingMode
 import com.example.model.CapturedPhoto
 import com.example.model.FilterCategory
 import com.example.model.FlashModeOption
@@ -179,17 +178,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    fun selectMode(mode: CameraMode) {
-        _uiState.update { state ->
-            val nextPanel = if (mode == CameraMode.PORTRAIT && state.activePanel == ActivePanel.FILTERS) {
-                ActivePanel.PORTRAIT
-            } else if (mode == CameraMode.PHOTO && state.activePanel == ActivePanel.PORTRAIT) {
-                ActivePanel.NONE
-            } else {
-                state.activePanel
-            }
-            state.copy(mode = mode, activePanel = nextPanel)
-        }
+    fun selectLighting(lighting: LightingMode) {
+        _uiState.update { it.copy(lighting = lighting) }
+        showStatus(if (lighting == LightingMode.OFF) "Lighting off" else "${lighting.title} · applied when you shoot")
     }
 
     fun switchCameraFacing() {
@@ -260,7 +251,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { preferences.setResolutionMode(mode) }
         rebindCurrentCamera()
         val label = when (mode) {
-            ResolutionMode.MP_12 -> "12MP Output"
+            ResolutionMode.MP_12 -> "Default sensor output"
             ResolutionMode.MP_25 -> "25MP Output"
         }
         showStatus(label)
@@ -405,18 +396,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { preferences.setPalette(palette) }
     }
 
-    fun setBokehStyle(style: BokehStyle) {
-        _uiState.update {
-            it.copy(portraitConfig = it.portraitConfig.copy(bokehStyle = style))
-        }
-    }
-
-    fun updatePortraitConfig(transform: (com.example.model.PortraitConfig) -> com.example.model.PortraitConfig) {
-        _uiState.update {
-            it.copy(portraitConfig = transform(it.portraitConfig))
-        }
-    }
-
     fun capturePhoto(viewportRatio: Float) {
         val state = _uiState.value
         if (state.isCapturing || !state.isCameraReady) return
@@ -441,11 +420,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         aspectRatio = state.aspectRatio,
                         resolutionMode = state.resolutionMode,
                         processingProfile = state.processingProfile,
-                        mode = state.mode,
-                        portraitConfig = state.portraitConfig,
+                        lighting = state.lighting,
                         palette = state.palette,
-                        focusPointX = state.focusPointX,
-                        focusPointY = state.focusPointY,
                         filter = state.selectedFilter,
                         filterIntensity = state.filterIntensity,
                         activeLens = state.activeLens,

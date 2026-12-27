@@ -65,7 +65,6 @@ android {
     compose = true
     buildConfig = true
   }
-  androidResources { noCompress += "onnx" }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
@@ -109,11 +108,8 @@ dependencies {
   // implementation(libs.androidx.room.ktx)
   // implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
-  implementation(libs.play.services.mlkit.subject.segmentation)
-  implementation(libs.mlkit.segmentation.selfie)
   implementation(libs.mlkit.face.detection)
   implementation(libs.androidx.heifwriter)
-  implementation(libs.onnxruntime.android)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

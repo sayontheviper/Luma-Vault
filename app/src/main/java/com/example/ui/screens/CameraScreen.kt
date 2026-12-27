@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.layout.statusBarsPadding
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.os.Build
@@ -59,18 +58,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.ActivePanel
-import com.example.model.CameraMode
 import com.example.model.CameraUiState
 import com.example.camera.PresetLuts
 import com.example.model.FilterCatalog
-import com.example.model.PortraitConfig
-import com.example.ui.components.BlurLevelBadge
 import com.example.ui.components.BottomControlDock
 import com.example.ui.components.FilterDrawer
 import com.example.ui.components.FramingPanel
 import com.example.ui.components.OpticalTelemetryRibbon
-import com.example.ui.components.PortraitPanel
 import com.example.ui.components.SettingsSheet
+import com.example.ui.components.StylesPanel
 import com.example.ui.components.TopControlBar
 import com.example.ui.components.ViewfinderOverlays
 import com.example.ui.components.liquidGlass
@@ -225,19 +221,11 @@ fun CameraScreen(
             guideOrientation = uiState.guideOrientation,
             showHorizonLevel = uiState.showHorizonLevel,
             rollAngleDegrees = uiState.rollAngleDegrees,
-            mode = uiState.mode,
             focusX = uiState.focusPointX,
             focusY = uiState.focusPointY,
             showFocusReticle = uiState.showFocusReticle,
             shutterPulseAlpha = shutterPulse.value,
         )
-
-        if (uiState.mode == CameraMode.PORTRAIT && uiState.activePanel == ActivePanel.NONE) {
-            BlurLevelBadge(
-                uiState.portraitConfig,
-                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 84.dp),
-            )
-        }
 
         // 3. Floating Edge-to-Edge Liquid Glass Chrome
         Column(
@@ -357,21 +345,17 @@ fun CameraScreen(
                         onSelectFilter = viewModel::selectFilter,
                         onIntensityChange = viewModel::setFilterIntensity,
                         onClose = viewModel::closePanels,
-                        palette = uiState.palette,
-                        onPaletteChange = viewModel::setPalette,
                     )
                 }
 
                 this@Column.AnimatedVisibility(
-                    visible = uiState.activePanel == ActivePanel.PORTRAIT,
+                    visible = uiState.activePanel == ActivePanel.PALETTE,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
                 ) {
-                    PortraitPanel(
-                        config = uiState.portraitConfig,
-                        onSelectBokehStyle = viewModel::setBokehStyle,
-                        onUpdateConfig = viewModel::updatePortraitConfig,
-                        onReset = { viewModel.updatePortraitConfig { PortraitConfig() } },
+                    StylesPanel(
+                        palette = uiState.palette,
+                        onChange = viewModel::setPalette,
                         onClose = viewModel::closePanels,
                     )
                 }
@@ -403,9 +387,9 @@ fun CameraScreen(
             BottomControlDock(
                 uiState = uiState,
                 onSelectLens = viewModel::selectLens,
-                onSelectMode = viewModel::selectMode,
+                onSelectLighting = viewModel::selectLighting,
                 onToggleFilters = { viewModel.togglePanel(ActivePanel.FILTERS) },
-                onTogglePortraitPanel = { viewModel.togglePanel(ActivePanel.PORTRAIT) },
+                onToggleStyles = { viewModel.togglePanel(ActivePanel.PALETTE) },
                 onCapture = {
                     if (uiState.enableShutterHaptics) {
                         view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)

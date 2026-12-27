@@ -24,21 +24,6 @@ jobs:
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
-      - name: Fetch the portrait model (ISNet, Apache-2.0)
-        run: |
-          mkdir -p app/src/main/assets/models
-          curl -fL --retry 3 -o app/src/main/assets/models/isnet.onnx \
-            https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx
-          echo "fc16ebd8b0c10d971d3513d564d01e29  app/src/main/assets/models/isnet.onnx" | md5sum -c -
-      - name: Check the model runs the way the app calls it
-        run: |
-          pip install --quiet onnxruntime numpy
-          python3 - <<'PY'
-          import numpy as np, onnxruntime as ort
-          s = ort.InferenceSession("app/src/main/assets/models/isnet.onnx")
-          out = s.run(None, {s.get_inputs()[0].name: np.zeros((1, 3, 1024, 1024), np.float32)})[0]
-          assert out.shape == (1, 1, 1024, 1024), out.shape
-          PY
       - name: Build debug APK
         run: bash gradlew :app:assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4

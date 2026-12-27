@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,7 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.model.ActivePanel
-import com.example.model.CameraMode
+import com.example.model.LightingMode
 import com.example.model.CameraUiState
 import com.example.model.FilterCatalog
 import com.example.model.HardwareLens
@@ -58,17 +58,17 @@ import com.example.ui.theme.SilverText
 /**
  * Bottom translucent liquid glass control dock:
  *  - Hardware lens switcher pills (0.6× / 1× / 2× / 3× per real device hardware)
- *  - Quick Filter & Portrait Bokeh Studio buttons
- *  - PHOTO / PORTRAIT mode switcher (strictly NO video mode)
+ *  - Quick Filter and Colour Styles buttons
+ *  - Photo and lighting mode switcher (strictly NO video mode)
  *  - Gallery thumbnail, Signature Luma Vault Iris Shutter Button, Camera Flip button
  */
 @Composable
 fun BottomControlDock(
     uiState: CameraUiState,
     onSelectLens: (HardwareLens) -> Unit,
-    onSelectMode: (CameraMode) -> Unit,
+    onSelectLighting: (LightingMode) -> Unit,
     onToggleFilters: () -> Unit,
-    onTogglePortraitPanel: () -> Unit,
+    onToggleStyles: () -> Unit,
     onCapture: () -> Unit,
     onSwitchCamera: () -> Unit,
     onOpenGallery: () -> Unit,
@@ -83,7 +83,7 @@ fun BottomControlDock(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Row 1: Hardware Lens Switcher + Filter / Bokeh Studio shortcut pills
+        // Row 1: Hardware Lens Switcher + Filter and Styles shortcut pills
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -150,22 +150,17 @@ fun BottomControlDock(
                 }
             }
 
-            // Bokeh Studio shortcut (auto-switches to Portrait if tapped)
+            // Colour styles shortcut
             DockShortcutPill(
-                label = "f/${String.format(java.util.Locale.US, "%.1f", uiState.portraitConfig.apertureFStop)}",
-                icon = Icons.Outlined.BlurOn,
-                active = uiState.activePanel == ActivePanel.PORTRAIT || uiState.mode == CameraMode.PORTRAIT,
-                testTag = "dock_bokeh_button",
-                onClick = {
-                    if (uiState.mode != CameraMode.PORTRAIT) {
-                        onSelectMode(CameraMode.PORTRAIT)
-                    }
-                    onTogglePortraitPanel()
-                },
+                label = if (uiState.palette.isNeutral) "Styles" else uiState.palette.style.label,
+                icon = Icons.Outlined.Palette,
+                active = uiState.activePanel == ActivePanel.PALETTE || !uiState.palette.isNeutral,
+                testTag = "dock_styles_button",
+                onClick = onToggleStyles,
             )
         }
 
-        // Row 2: Strictly PHOTO / PORTRAIT mode switcher (No video mode)
+        // Row 2: photo and lighting modes (no video mode)
         Row(
             modifier = Modifier
                 .liquidGlass(shape = RoundedCornerShape(22.dp))
@@ -173,8 +168,8 @@ fun BottomControlDock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            CameraMode.entries.forEach { mode ->
-                val isSelected = mode == uiState.mode
+            LightingMode.entries.forEach { mode ->
+                val isSelected = mode == uiState.lighting
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -183,11 +178,11 @@ fun BottomControlDock(
                         .background(if (isSelected) LumaGoldSoft else Color.Transparent)
                         .clickable(
                             role = Role.Tab,
-                            onClick = { onSelectMode(mode) },
+                            onClick = { onSelectLighting(mode) },
                             indication = ripple(color = LumaGoldBright),
                             interactionSource = null,
                         )
-                        .padding(horizontal = 18.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("mode_${mode.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -263,7 +258,7 @@ fun BottomControlDock(
             // Signature Luma Vault Iris Shutter Button
             LumaIrisShutterButton(
                 isCapturing = uiState.isCapturing,
-                isPortraitMode = uiState.mode == CameraMode.PORTRAIT,
+                isLightingActive = uiState.lighting != LightingMode.OFF,
                 is25MpActive = uiState.resolutionMode == ResolutionMode.MP_25,
                 onClick = onCapture,
             )

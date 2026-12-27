@@ -120,7 +120,7 @@ fun PermissionScreen(
             ) {
                 listOf(
                     "25MP SUPERSAMPLED",
-                    "SUBJECT PORTRAIT",
+                    "STUDIO LIGHT",
                     "CLASSIFIED FILTERS",
                     "HARDWARE LENSES",
                 ).forEach { badge ->
