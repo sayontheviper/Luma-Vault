@@ -123,17 +123,21 @@ fun ViewfinderOverlays(
 
         // 3. Electronic Horizon Leveler
         if (showHorizonLevel) {
-            val isLevel = abs(rollAngleDegrees) < 1.2f
+            // Level is measured from whichever way up the phone is held
+            val held = Math.round(rollAngleDegrees / 90f) * 90f
+            val isLevel = abs(rollAngleDegrees - held) < 1.2f
             val levelColor = if (isLevel) StatusEmerald else LumaGold.copy(alpha = 0.65f)
             val cx = frame.center.x
             val cy = frame.center.y
             val refHalf = 48.dp.toPx()
             val gap = 16.dp.toPx()
 
-            drawLine(Color.White.copy(alpha = 0.38f), Offset(cx - refHalf, cy), Offset(cx - gap - 8.dp.toPx(), cy), 1.2.dp.toPx(), StrokeCap.Round)
-            drawLine(Color.White.copy(alpha = 0.38f), Offset(cx + gap + 8.dp.toPx(), cy), Offset(cx + refHalf, cy), 1.2.dp.toPx(), StrokeCap.Round)
+            rotate(degrees = -held, pivot = Offset(cx, cy)) {
+                drawLine(Color.White.copy(alpha = 0.38f), Offset(cx - refHalf, cy), Offset(cx - gap - 8.dp.toPx(), cy), 1.2.dp.toPx(), StrokeCap.Round)
+                drawLine(Color.White.copy(alpha = 0.38f), Offset(cx + gap + 8.dp.toPx(), cy), Offset(cx + refHalf, cy), 1.2.dp.toPx(), StrokeCap.Round)
+            }
 
-            rotate(degrees = -rollAngleDegrees.coerceIn(-45f, 45f), pivot = Offset(cx, cy)) {
+            rotate(degrees = -rollAngleDegrees, pivot = Offset(cx, cy)) {
                 drawLine(
                     color = levelColor,
                     start = Offset(cx - gap - 18.dp.toPx(), cy),

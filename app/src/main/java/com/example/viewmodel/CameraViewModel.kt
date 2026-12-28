@@ -122,12 +122,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun startHorizonSensor() {
+        cameraEngine.setOrientationTracking(true)
         accelerometer?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
         }
     }
 
     fun stopHorizonSensor() {
+        cameraEngine.setOrientationTracking(false)
         sensorManager?.unregisterListener(this)
     }
 
@@ -152,7 +154,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         // Ignore near-flat device tilt where roll is meaningless
         if (kotlin.math.abs(remappedX) < 0.8f && kotlin.math.abs(remappedY) < 0.8f) return
         val rawAngle = Math.toDegrees(atan2(remappedX.toDouble(), remappedY.toDouble())).toFloat()
-        val smoothed = _uiState.value.rollAngleDegrees * 0.8f + rawAngle * 0.2f
+        // Averaged the short way round, since the angle jumps from 180 to -180 upside down
+        val previous = _uiState.value.rollAngleDegrees
+        val turn = (rawAngle - previous + 540f) % 360f - 180f
+        val smoothed = (previous + turn * 0.2f + 540f) % 360f - 180f
         _uiState.update { it.copy(rollAngleDegrees = smoothed) }
     }
 

@@ -12,6 +12,7 @@ import android.os.Build
 import android.util.Range
 import android.util.Size
 import android.view.Display
+import android.view.OrientationEventListener
 import android.view.Surface
 import android.hardware.display.DisplayManager
 import androidx.annotation.OptIn
@@ -87,6 +88,35 @@ class CameraEngine(private val context: Context) {
     @Volatile private var meteredShutter: Long? = null
     // While a long exposure is being taken the manual settings must not change under it
     private var takingLongExposure = false
+
+    // How the phone is being held. The screen stays portrait, so this comes from the motion sensor
+    // and works even with auto-rotate switched off.
+    @Volatile private var heldRotation: Int? = null
+    private val orientationListener = object : OrientationEventListener(context) {
+        override fun onOrientationChanged(degrees: Int) {
+            if (degrees == ORIENTATION_UNKNOWN) return // lying flat: keep the last answer
+            val quarter = ((degrees + 45) / 90) % 4
+            val offCentre = kotlin.math.abs((degrees - quarter * 90 + 540) % 360 - 180)
+            // Near the diagonal, stay as before rather than flicker
+            if (heldRotation != null && offCentre > 35) return
+            heldRotation = when (quarter) {
+                1 -> Surface.ROTATION_270
+                2 -> Surface.ROTATION_180
+                3 -> Surface.ROTATION_90
+                else -> Surface.ROTATION_0
+            }
+        }
+    }
+
+    fun setOrientationTracking(on: Boolean) {
+        if (on && orientationListener.canDetectOrientation()) orientationListener.enable()
+        else orientationListener.disable()
+    }
+
+    private fun photoRotation(): Int = heldRotation
+        ?: context.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+        ?: Surface.ROTATION_0
 
     private val cameraManager: CameraManager?
         get() = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
@@ -426,12 +456,13 @@ class CameraEngine(private val context: Context) {
     }
 
     suspend fun captureTempPhoto(): File = cameraMutex.withLock {
-        val exposure = longExposureNanos() ?: return@withLock captureWithCameraX()
+        val rotation = photoRotation()
+        val exposure = longExposureNanos() ?: return@withLock captureWithCameraX(rotation)
         takingLongExposure = true
         try {
             applyProSettings(fullExposure = true)
             // Frames already queued can each take as long as the photo itself
-            withTimeoutOrNull(exposure / 1_000_000L * 8 + 15_000L) { captureWithCameraX() }
+            withTimeoutOrNull(exposure / 1_000_000L * 8 + 15_000L) { captureWithCameraX(rotation) }
                 ?: throw IllegalStateException("The camera didn't finish the long exposure")
         } finally {
             takingLongExposure = false
@@ -441,10 +472,11 @@ class CameraEngine(private val context: Context) {
 
     /** [count] frames in quick succession. If a later one fails, the earlier ones are still used. */
     suspend fun captureBurst(count: Int): List<File> = cameraMutex.withLock {
-        val files = mutableListOf(captureWithCameraX())
+        val rotation = photoRotation()
+        val files = mutableListOf(captureWithCameraX(rotation))
         for (i in 1 until count) {
             files += try {
-                captureWithCameraX()
+                captureWithCameraX(rotation)
             } catch (e: CancellationException) {
                 files.forEach { it.delete() }
                 throw e
@@ -456,13 +488,11 @@ class CameraEngine(private val context: Context) {
         files
     }
 
-    private suspend fun captureWithCameraX(): File {
+    private suspend fun captureWithCameraX(rotation: Int): File {
         val capture = imageCaptureUseCase
             ?: throw IllegalStateException("Camera is not ready yet")
 
-        val displayRotation = context.getSystemService(DisplayManager::class.java)
-            ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
-        capture.targetRotation = displayRotation
+        capture.targetRotation = rotation
 
         val tempFile = File.createTempFile("luma_raw_", ".jpg", context.cacheDir)
         val outputOptions = ImageCapture.OutputFileOptions.Builder(tempFile).build()
@@ -493,6 +523,7 @@ class CameraEngine(private val context: Context) {
     }
 
     fun release() {
+        orientationListener.disable()
         try {
             activeCamera?.cameraControl?.enableTorch(false)
             cameraProvider?.unbindAll()
