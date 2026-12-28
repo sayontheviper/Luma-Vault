@@ -2,6 +2,7 @@ package com.example
 
 import com.example.camera.ImageEnhance
 import com.example.camera.SuperRes
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,15 +154,13 @@ class SuperResTest {
             for (y in from..to) {
                 source.copyInto(sourceStrip, (y - from) * srcW, y * srcW, (y + 1) * srcW)
             }
+            val destinationStrip = IntArray(dstW * rows)
             ImageEnhance.resizeRows(
-                sourceStrip, srcW, srcH, from, actual, dstW, dstH, top, rows, plan, workspace,
+                sourceStrip, srcW, srcH, from, destinationStrip, dstW, dstH, top, rows, plan, workspace,
             )
+            destinationStrip.copyInto(actual, top * dstW)
         }
 
-        val mismatch = expected.indices.firstOrNull { expected[it] != actual[it] }
-        assertTrue(
-            mismatch?.let { "pixel $it: expected ${expected[it]}, got ${actual[it]}" } ?: "resize output differs",
-            mismatch == null,
-        )
+        assertArrayEquals(expected, actual)
     }
 }
