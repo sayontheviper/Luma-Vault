@@ -50,6 +50,8 @@ import com.example.camera.HeifEncoder
 import com.example.model.CameraUiState
 import com.example.model.GridOverlayStyle
 import com.example.model.PhotoProcessingProfile
+import com.example.ui.theme.Accent
+import com.example.ui.theme.AccentTheme
 import com.example.ui.theme.GlassBorderSubtle
 import com.example.ui.theme.IvoryWhite
 import com.example.ui.theme.LumaGold
@@ -81,6 +83,7 @@ fun SettingsSheet(
     onSetVolumeShutter: (Boolean) -> Unit,
     onSetBurstDetail: (Boolean) -> Unit,
     onUpdate: () -> Unit,
+    onSetAccent: (AccentTheme) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -154,6 +157,28 @@ fun SettingsSheet(
                 testTag = "settings_mirror_switch",
                 onCheckedChange = { onToggleMirror() },
             )
+
+            Text(
+                text = "THEME COLOR · ${Accent.current.label.uppercase()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = LumaGoldBright,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                AccentTheme.entries.forEach { accent ->
+                    val selected = accent == Accent.current
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .border(2.dp, if (selected) accent.bright else Color.Transparent, CircleShape)
+                            .padding(5.dp)
+                            .clip(CircleShape)
+                            .background(accent.base)
+                            .clickable(role = Role.RadioButton, onClickLabel = accent.label) { onSetAccent(accent) }
+                            .semantics { contentDescription = accent.label }
+                            .testTag("accent_${accent.name.lowercase()}"),
+                    )
+                }
+            }
 
             // Processing Profile Selector
             Text(

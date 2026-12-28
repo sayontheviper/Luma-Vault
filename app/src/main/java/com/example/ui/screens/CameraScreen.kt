@@ -406,6 +406,7 @@ fun CameraScreen(
                         onSetVolumeShutter = viewModel::setVolumeShutter,
                         onSetBurstDetail = viewModel::setBurstDetail,
                         onUpdate = viewModel::onUpdateButton,
+                        onSetAccent = viewModel::setAccent,
                         onClose = viewModel::closePanels,
                     )
                 }

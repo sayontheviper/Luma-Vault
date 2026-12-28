@@ -165,6 +165,9 @@ data class CameraUiState(
     /** Length of the long exposure in progress, if any. */
     val exposingSeconds: Float? = null,
     val update: UpdateState = UpdateState(),
+    /** A newer build found on its own, to be offered in a popup. */
+    val offeredBuild: Int? = null,
+    val offeredMegabytes: Long = 0,
     val exposureCompensationIndex: Int = 0,
     val exposureRangeMin: Int = -6,
     val exposureRangeMax: Int = 6,

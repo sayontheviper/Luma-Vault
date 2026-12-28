@@ -17,6 +17,7 @@ import com.example.model.PhotoProcessingProfile
 import com.example.model.ColorPalette
 import com.example.model.ColorStyle
 import com.example.model.ResolutionMode
+import com.example.ui.theme.AccentTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -38,11 +39,13 @@ data class StoredCameraPrefs(
     val soundsEnabled: Boolean = true,
     val volumeShutter: Boolean = true,
     val burstDetail: Boolean = true,
+    val accent: AccentTheme = AccentTheme.GOLD,
 )
 
 class CameraPreferences(private val context: Context) {
 
     private object Keys {
+        val ACCENT = stringPreferencesKey("accent_theme")
         val MIRROR_FRONT = booleanPreferencesKey("mirror_front_photos")
         val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
         val RESOLUTION = stringPreferencesKey("resolution_mode")
@@ -111,7 +114,12 @@ class CameraPreferences(private val context: Context) {
             soundsEnabled = prefs[Keys.SOUNDS] ?: true,
             volumeShutter = prefs[Keys.VOLUME_SHUTTER] ?: true,
             burstDetail = prefs[Keys.BURST_DETAIL] ?: true,
+            accent = AccentTheme.entries.firstOrNull { it.name == prefs[Keys.ACCENT] } ?: AccentTheme.GOLD,
         )
+    }
+
+    suspend fun setAccent(accent: AccentTheme) {
+        context.lumaDataStore.edit { it[Keys.ACCENT] = accent.name }
     }
 
     suspend fun setMirrorFrontPhotos(enabled: Boolean) {

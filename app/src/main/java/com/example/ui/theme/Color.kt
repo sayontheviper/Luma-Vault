@@ -14,13 +14,13 @@ val ObsidianGlassLight = Color(0x521E1E26)
 val GlassHighlightTop = Color(0x52FFFFFF)
 val GlassHighlightMid = Color(0x1EFFFFFF)
 val GlassBorderSubtle = Color(0x28FFFFFF)
-val GlassRimActive = Color(0xB3D4AF37)
+val GlassRimActive: Color get() = LumaGold.copy(alpha = 0.7f)
 
-// Signature Luma Vault Brass-Gold Accents (sampled from logo aperture ring)
-val LumaGold = Color(0xFFD4AF37)
-val LumaGoldBright = Color(0xFFE8CA68)
-val LumaGoldDeep = Color(0xFFA88520)
-val LumaGoldSoft = Color(0x2ED4AF37)
+// The accent, gold unless another is chosen in Settings (see Accent.kt)
+val LumaGold: Color get() = Accent.current.base
+val LumaGoldBright: Color get() = Accent.current.bright
+val LumaGoldDeep: Color get() = Accent.current.deep
+val LumaGoldSoft: Color get() = Accent.current.base.copy(alpha = 0.18f)
 
 // Text & Icon Hierarchy
 val IvoryWhite = Color(0xFFF6F6F9)

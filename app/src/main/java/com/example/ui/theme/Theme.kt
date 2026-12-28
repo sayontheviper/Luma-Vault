@@ -7,7 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
-private val LumaVaultColorScheme = darkColorScheme(
+private fun colorScheme() = darkColorScheme(
     primary = LumaGold,
     onPrimary = ObsidianBlack,
     primaryContainer = LumaGoldSoft,
@@ -41,7 +41,7 @@ private val LumaShapes = Shapes(
 @Composable
 fun LumaVaultTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = LumaVaultColorScheme,
+        colorScheme = colorScheme(),
         typography = LumaTypography,
         shapes = LumaShapes,
         content = content,

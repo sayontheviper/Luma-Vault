@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import com.example.ui.components.UpdateDialog
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.screens.CameraScreen
 import com.example.ui.screens.GalleryScreen
@@ -89,6 +92,17 @@ class MainActivity : ComponentActivity() {
                     if (!granted) {
                         permanentlyDenied = !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
                     }
+                }
+
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.checkForUpdateQuietly() }
+                uiState.offeredBuild?.let { build ->
+                    UpdateDialog(
+                        build = build,
+                        megabytes = uiState.offeredMegabytes,
+                        state = uiState.update,
+                        onUpdate = viewModel::onUpdateButton,
+                        onLater = viewModel::postponeUpdate,
+                    )
                 }
 
                 // Camera and gallery fade into each other

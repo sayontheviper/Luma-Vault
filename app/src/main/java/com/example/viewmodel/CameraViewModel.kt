@@ -24,6 +24,8 @@ import com.example.model.UpdateAction
 import com.example.model.UpdateState
 import com.example.camera.PhotoProcessor
 import com.example.camera.ProcessingQueue
+import com.example.ui.theme.Accent
+import com.example.ui.theme.AccentTheme
 import com.example.data.CameraPreferences
 import com.example.data.GalleryRepository
 import com.example.model.ActivePanel
@@ -88,6 +90,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             val prefs = preferences.prefsFlow.first()
             feedback.soundsOn = prefs.soundsEnabled
             feedback.hapticsOn = prefs.enableShutterHaptics
+            Accent.current = prefs.accent
 
             // 2. Detect real hardware lenses
             val lensInfo = HardwareLensDetector.detectAllLenses(appContext)
@@ -487,8 +490,52 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { preferences.setPalette(palette) }
     }
 
+    fun setAccent(accent: AccentTheme) {
+        if (accent == Accent.current) return
+        feedback.play(Cue.SELECT)
+        Accent.current = accent
+        viewModelScope.launch { preferences.setAccent(accent) }
+    }
+
     private val updater = AppUpdater(appContext)
     private var release: AppRelease? = null
+    private var lastAutoCheck = 0L
+    private var postponedBuild = 0
+
+    /**
+     * Looks for a newer build as the app comes to the front, at most once every half hour, and
+     * offers it. Says nothing when offline or up to date.
+     */
+    fun checkForUpdateQuietly() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastAutoCheck != 0L && now - lastAutoCheck < 30 * 60_000L) return
+        val current = _uiState.value.update
+        if (current.busy || current.action != UpdateAction.CHECK) return
+        lastAutoCheck = now
+        viewModelScope.launch {
+            val found = try {
+                updater.check()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastAutoCheck = 0L // try again next time
+                null
+            } ?: return@launch
+            // Settings may have started its own check or download meanwhile
+            if (found.build == postponedBuild || _uiState.value.update != current) return@launch
+            release = found
+            val mb = found.sizeBytes / 1_000_000
+            setUpdate("Build ${found.build} is available · $mb MB", UpdateAction.DOWNLOAD)
+            _uiState.update { it.copy(offeredBuild = found.build, offeredMegabytes = mb) }
+        }
+    }
+
+    /** "Update later": the popup stays away until the app is started afresh. */
+    fun postponeUpdate() {
+        feedback.play(Cue.PANEL_CLOSE)
+        postponedBuild = _uiState.value.offeredBuild ?: 0
+        _uiState.update { it.copy(offeredBuild = null) }
+    }
 
     /** The one update button: checks, then downloads, then installs. */
     fun onUpdateButton() {
