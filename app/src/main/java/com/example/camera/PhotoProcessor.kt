@@ -469,18 +469,22 @@ class PhotoProcessor(private val context: Context) {
         val (dw, dh) = ImageEnhance.sizeFor(source.width, source.height, target)
         val out = Bitmap.createBitmap(dw, dh, Bitmap.Config.ARGB_8888)
         val stripRows = 48
+        val plan = ImageEnhance.resizePlan(source.width, dw)
         Parallel.strips(dh, stripRows) {
             val dst = IntArray(dw * stripRows)
+            val src = IntArray(source.width * (stripRows + 8))
+            val workspace = ImageEnhance.resizeWorkspace(plan)
             val process = { top: Int, rows: Int ->
                 val from = ((top + 0.5f) * source.height / dh - 0.5f).toInt().minus(2)
                     .coerceIn(0, source.height - 1)
                 val to = ((top + rows - 0.5f) * source.height / dh - 0.5f).toInt().plus(3)
                     .coerceIn(0, source.height - 1)
-                val src = IntArray(source.width * (to - from + 1))
                 synchronized(source) {
                     source.getPixels(src, 0, source.width, 0, from, source.width, to - from + 1)
                 }
-                ImageEnhance.resizeRows(src, source.width, source.height, from, dst, dw, dh, top, rows)
+                ImageEnhance.resizeRows(
+                    src, source.width, source.height, from, dst, dw, dh, top, rows, plan, workspace,
+                )
                 synchronized(out) { out.setPixels(dst, 0, dw, 0, top, dw, rows) }
             }
             process

@@ -2,6 +2,7 @@ package com.example
 
 import com.example.camera.ImageEnhance
 import com.example.camera.SuperRes
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -127,5 +128,37 @@ class SuperResTest {
     fun everyRowIsWritten() {
         val out = merge(listOf(shoot(0.0, 0.0), shoot(0.5, 0.5)))
         assertEquals(0, out.count { it == 0 })
+    }
+
+    @Test
+    fun plannedResizeMatchesSinglePassAcrossStrips() {
+        val srcW = 13
+        val srcH = 11
+        val dstW = 21
+        val dstH = 18
+        val source = IntArray(srcW * srcH) { i ->
+            val v = (i * 37) and 255
+            (0xFF shl 24) or (v shl 16) or ((255 - v) shl 8) or (v / 2)
+        }
+        val expected = IntArray(dstW * dstH)
+        ImageEnhance.resizeRows(source, srcW, srcH, 0, expected, dstW, dstH, 0, dstH)
+
+        val actual = IntArray(dstW * dstH)
+        val plan = ImageEnhance.resizePlan(srcW, dstW)
+        val workspace = ImageEnhance.resizeWorkspace(plan)
+        for (top in 0 until dstH step 5) {
+            val rows = minOf(5, dstH - top)
+            val from = ((top + 0.5f) * srcH / dstH - 0.5f).toInt().minus(2).coerceIn(0, srcH - 1)
+            val to = ((top + rows - 0.5f) * srcH / dstH - 0.5f).toInt().plus(3).coerceIn(0, srcH - 1)
+            val sourceStrip = IntArray(srcW * (to - from + 1))
+            for (y in from..to) {
+                source.copyInto(sourceStrip, (y - from) * srcW, y * srcW, (y + 1) * srcW)
+            }
+            ImageEnhance.resizeRows(
+                sourceStrip, srcW, srcH, from, actual, dstW, dstH, top, rows, plan, workspace,
+            )
+        }
+
+        assertArrayEquals(expected, actual)
     }
 }

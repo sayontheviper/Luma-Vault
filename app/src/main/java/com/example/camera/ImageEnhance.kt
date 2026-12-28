@@ -9,6 +9,18 @@ import kotlin.math.sqrt
 /** Pure pixel algorithms: auto tone, noise-aware sharpening and bicubic resampling. */
 object ImageEnhance {
 
+    internal class ResizePlan(
+        internal val srcW: Int,
+        internal val dstW: Int,
+        internal val xIndex: IntArray,
+        internal val xWeight: IntArray,
+    )
+
+    internal class ResizeWorkspace(dstW: Int) {
+        internal val cache = Array(4) { IntArray(dstW * 3) }
+        internal val cached = intArrayOf(-1, -1, -1, -1)
+    }
+
     fun luma(c: Int): Int = (54 * ((c shr 16) and 255) + 183 * ((c shr 8) and 255) + 19 * (c and 255)) shr 8
 
     /**
@@ -87,14 +99,7 @@ object ImageEnhance {
         out[at + 3] = 0.5f * t3 - 0.5f * t2
     }
 
-    /**
-     * Bicubic resample of destination rows [top, top+rows). [src] holds source rows starting
-     * at [srcTop] and must cover every row these destination rows sample.
-     */
-    fun resizeRows(
-        src: IntArray, srcW: Int, srcH: Int, srcTop: Int,
-        dst: IntArray, dstW: Int, dstH: Int, top: Int, rows: Int,
-    ) {
+    internal fun resizePlan(srcW: Int, dstW: Int): ResizePlan {
         val xIndex = IntArray(dstW * 4)
         val xWeight = IntArray(dstW * 4)
         val weights = FloatArray(4)
@@ -107,10 +112,36 @@ object ImageEnhance {
                 xWeight[x * 4 + k] = (weights[k] * 256f).roundToInt()
             }
         }
+        return ResizePlan(srcW, dstW, xIndex, xWeight)
+    }
+
+    internal fun resizeWorkspace(plan: ResizePlan) = ResizeWorkspace(plan.dstW)
+
+    /**
+     * Bicubic resample of destination rows [top, top+rows). [src] holds source rows starting
+     * at [srcTop] and must cover every row these destination rows sample.
+     */
+    fun resizeRows(
+        src: IntArray, srcW: Int, srcH: Int, srcTop: Int,
+        dst: IntArray, dstW: Int, dstH: Int, top: Int, rows: Int,
+    ) {
+        val plan = resizePlan(srcW, dstW)
+        resizeRows(src, srcW, srcH, srcTop, dst, dstW, dstH, top, rows, plan, resizeWorkspace(plan))
+    }
+
+    internal fun resizeRows(
+        src: IntArray, srcW: Int, srcH: Int, srcTop: Int,
+        dst: IntArray, dstW: Int, dstH: Int, top: Int, rows: Int,
+        plan: ResizePlan, workspace: ResizeWorkspace,
+    ) {
+        require(plan.srcW == srcW && plan.dstW == dstW) { "Resize plan dimensions do not match" }
+        val xIndex = plan.xIndex
+        val xWeight = plan.xWeight
+        val weights = FloatArray(4)
         // Across first, then down: each source row is widened once and reused by the rows
         // that need it. Fixed point (8 bits per pass) keeps it quick.
-        val cache = Array(4) { IntArray(dstW * 3) }
-        val cached = intArrayOf(-1, -1, -1, -1)
+        val cache = workspace.cache
+        val cached = workspace.cached
         fun widened(sy: Int): IntArray {
             val slot = sy and 3
             val out = cache[slot]
