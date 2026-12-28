@@ -2,7 +2,6 @@ package com.example
 
 import com.example.camera.ImageEnhance
 import com.example.camera.SuperRes
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -159,6 +158,10 @@ class SuperResTest {
             )
         }
 
-        assertArrayEquals(expected, actual)
+        val mismatch = expected.indices.firstOrNull { expected[it] != actual[it] }
+        assertTrue(
+            mismatch?.let { "pixel $it: expected ${expected[it]}, got ${actual[it]}" } ?: "resize output differs",
+            mismatch == null,
+        )
     }
 }
