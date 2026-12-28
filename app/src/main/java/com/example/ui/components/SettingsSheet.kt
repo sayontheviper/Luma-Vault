@@ -84,6 +84,7 @@ fun SettingsSheet(
     onSetBurstDetail: (Boolean) -> Unit,
     onUpdate: () -> Unit,
     onSetAccent: (AccentTheme) -> Unit,
+    onStepAccent: (Int) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -163,7 +164,10 @@ fun SettingsSheet(
                 style = MaterialTheme.typography.labelSmall,
                 color = LumaGoldBright,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                Modifier.fillMaxWidth().swipeToStep(repeat = true, onStep = onStepAccent),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 AccentTheme.entries.forEach { accent ->
                     val selected = accent == Accent.current
                     Box(
@@ -322,7 +326,7 @@ fun SettingsSheet(
 
             SettingsSwitchTile(
                 title = "Burst Detail (2×)",
-                subtitle = "Merges 2 frames for finer detail. Hold still while shooting",
+                subtitle = "Merges 2 frames for finer detail. Slower; hold still while shooting",
                 checked = uiState.burstDetail,
                 testTag = "settings_burst_switch",
                 onCheckedChange = onSetBurstDetail,

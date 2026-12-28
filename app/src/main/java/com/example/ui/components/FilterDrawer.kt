@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -72,13 +75,15 @@ fun FilterDrawer(
     selectedCategory: FilterCategory,
     selectedFilter: CameraFilter,
     intensity: Float,
+    favorites: Set<String>,
+    onToggleFavorite: (CameraFilter) -> Unit,
     onSelectCategory: (FilterCategory) -> Unit,
     onSelectFilter: (CameraFilter) -> Unit,
     onIntensityChange: (Float) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val categoryFilters = FilterCatalog.filtersFor(selectedCategory)
+    val categoryFilters = FilterCatalog.filtersFor(selectedCategory, favorites)
 
     Column(
         modifier = modifier
@@ -150,10 +155,47 @@ fun FilterDrawer(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        // What this category is, and the star for the chosen filter
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (selectedCategory == FilterCategory.FAVORITES && categoryFilters.size == 1) {
+                    "Nothing starred yet. Choose a filter elsewhere and tap ☆, or press and hold it"
+                } else {
+                    selectedCategory.about
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = SilverText,
+                modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+            )
+            if (selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id) {
+                val starred = selectedFilter.id in favorites
+                Text(
+                    text = if (starred) "★ Starred" else "☆ Star",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = LumaGoldBright,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button) { onToggleFavorite(selectedFilter) }
+                        .padding(8.dp)
+                        .testTag("favorite_toggle"),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Optical Filmstrip Swatches
         val listState = remember(selectedCategory) { LazyListState() }
+        // Keep the chosen filter in view when it is changed by sliding on the viewfinder
+        LaunchedEffect(selectedCategory, selectedFilter.id) {
+            val at = categoryFilters.indexOfFirst { it.id == selectedFilter.id }
+            if (at >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == at }) {
+                listState.animateScrollToItem((at - 1).coerceAtLeast(0))
+            }
+        }
         LazyRow(
             state = listState,
             contentPadding = PaddingValues(horizontal = 16.dp),
@@ -164,7 +206,9 @@ fun FilterDrawer(
                 FilterSwatchCard(
                     filter = filter,
                     isSelected = isSelected,
+                    starred = filter.id in favorites,
                     onClick = { onSelectFilter(filter) },
+                    onLongClick = { onToggleFavorite(filter) },
                 )
             }
         }
@@ -208,20 +252,24 @@ fun FilterDrawer(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FilterSwatchCard(
     filter: CameraFilter,
     isSelected: Boolean,
+    starred: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(86.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(
+            .combinedClickable(
                 role = Role.Button,
                 onClick = onClick,
+                onLongClick = onLongClick,
                 indication = ripple(color = LumaGoldBright),
                 interactionSource = null,
             )
@@ -248,6 +296,14 @@ private fun FilterSwatchCard(
                 ),
             contentAlignment = Alignment.Center,
         ) {
+            if (starred) {
+                Text(
+                    "★",
+                    color = LumaGoldBright,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp),
+                )
+            }
             // Subtle optical inner circle echoing the Luma Vault lens
             Box(
                 modifier = Modifier

@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.example.model.WatermarkStyle
 import com.example.model.WatermarkPosition
 import com.example.model.WatermarkConfig
@@ -38,13 +39,15 @@ data class StoredCameraPrefs(
     val enableShutterHaptics: Boolean = true,
     val soundsEnabled: Boolean = true,
     val volumeShutter: Boolean = true,
-    val burstDetail: Boolean = true,
+    val burstDetail: Boolean = false,
     val accent: AccentTheme = AccentTheme.GOLD,
+    val favoriteFilters: Set<String> = emptySet(),
 )
 
 class CameraPreferences(private val context: Context) {
 
     private object Keys {
+        val FAVORITES = stringSetPreferencesKey("favorite_filters")
         val ACCENT = stringPreferencesKey("accent_theme")
         val MIRROR_FRONT = booleanPreferencesKey("mirror_front_photos")
         val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
@@ -66,7 +69,7 @@ class CameraPreferences(private val context: Context) {
         val HEIC = booleanPreferencesKey("save_heic")
         val HAPTICS = booleanPreferencesKey("enable_shutter_haptics")
         val SOUNDS = booleanPreferencesKey("enable_sounds")
-        val BURST_DETAIL = booleanPreferencesKey("burst_detail")
+        val BURST_DETAIL = booleanPreferencesKey("extra_detail")
         val VOLUME_SHUTTER = booleanPreferencesKey("volume_shutter")
     }
 
@@ -113,9 +116,14 @@ class CameraPreferences(private val context: Context) {
             enableShutterHaptics = prefs[Keys.HAPTICS] ?: true,
             soundsEnabled = prefs[Keys.SOUNDS] ?: true,
             volumeShutter = prefs[Keys.VOLUME_SHUTTER] ?: true,
-            burstDetail = prefs[Keys.BURST_DETAIL] ?: true,
+            burstDetail = prefs[Keys.BURST_DETAIL] ?: false,
+            favoriteFilters = prefs[Keys.FAVORITES] ?: emptySet(),
             accent = AccentTheme.entries.firstOrNull { it.name == prefs[Keys.ACCENT] } ?: AccentTheme.GOLD,
         )
+    }
+
+    suspend fun setFavoriteFilters(ids: Set<String>) {
+        context.lumaDataStore.edit { it[Keys.FAVORITES] = ids }
     }
 
     suspend fun setAccent(accent: AccentTheme) {

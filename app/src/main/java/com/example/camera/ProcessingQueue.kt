@@ -24,7 +24,7 @@ import kotlinx.coroutines.sync.withLock
  */
 object ProcessingQueue {
 
-    class Outcome(val result: Result<CapturedPhoto>, val seconds: Float)
+    class Outcome(val result: Result<CapturedPhoto>, val seconds: Float, val shotSeconds: Float)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val oneAtATime = Mutex() // memory allows only one photo to be edited at once
@@ -53,6 +53,7 @@ object ProcessingQueue {
 
     fun submit(context: Context, request: PhotoProcessor.ProcessRequest, startedAt: Long) {
         val processor = PhotoProcessor(context.applicationContext)
+        val shotSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000f
         scope.launch {
             val result = try {
                 Result.success(oneAtATime.withLock { processor.processAndSave(request) })
@@ -61,7 +62,7 @@ object ProcessingQueue {
                 Result.failure(e)
             }
             waiting.update { it - 1 }
-            finished.emit(Outcome(result, (SystemClock.elapsedRealtime() - startedAt) / 1000f))
+            finished.emit(Outcome(result, (SystemClock.elapsedRealtime() - startedAt) / 1000f, shotSeconds))
         }
     }
 }

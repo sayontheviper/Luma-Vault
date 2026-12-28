@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -67,6 +68,7 @@ fun TopControlBar(
     onCycleFlash: () -> Unit,
     onToggleFramingPanel: () -> Unit,
     onCycleResolution: () -> Unit,
+    onOpenFavorites: () -> Unit,
     onToggleMirror: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -111,7 +113,7 @@ fun TopControlBar(
                     imageVector = flashIcon,
                     contentDescription = null,
                     tint = flashTint,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(21.dp).turnsWithPhone(),
                 )
             }
 
@@ -154,6 +156,17 @@ fun TopControlBar(
                 onClick = onCycleResolution,
             )
 
+            // Starred filters
+            GlassQuickLabelPill(
+                label = "FAV",
+                icon = Icons.Outlined.StarBorder,
+                active = uiState.activePanel == ActivePanel.FILTERS &&
+                    uiState.selectedCategory == com.example.model.FilterCategory.FAVORITES,
+                testTag = "favorites_button",
+                contentDesc = "Favourite filters",
+                onClick = onOpenFavorites,
+            )
+
             // Dedicated Front-Camera Mirror / Normal quick toggle
             if (uiState.isFrontCamera) {
                 GlassQuickLabelPill(
@@ -186,7 +199,7 @@ fun TopControlBar(
                     imageVector = Icons.Outlined.Settings,
                     contentDescription = null,
                     tint = if (uiState.activePanel == ActivePanel.SETTINGS) LumaGoldBright else IvoryWhite,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(21.dp).turnsWithPhone(),
                 )
             }
         }
@@ -228,7 +241,7 @@ private fun GlassQuickLabelPill(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(16.dp).turnsWithPhone(),
             )
             Text(
                 text = label,

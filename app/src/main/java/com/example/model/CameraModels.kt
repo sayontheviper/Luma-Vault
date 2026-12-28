@@ -50,12 +50,13 @@ enum class GridOverlayStyle(val label: String, val subtitle: String) {
     CROSSHAIR("Center", "Crosshair"),
 }
 
-enum class FilterCategory(val label: String) {
-    CAMERA("Camera Replicas"),
-    CINEMATIC("Cinematic"),
-    SMARTPHONE("Smartphone Style"),
-    INSTANT_FILM("Instant Film"),
-    INSTANT("Instant Classics"),
+enum class FilterCategory(val label: String, val about: String) {
+    FAVORITES("★ Favourites", "The filters you have starred, all in one place"),
+    CAMERA("Camera Replicas", "Colour in the manner of classic cameras and their film modes"),
+    CINEMATIC("Cinematic", "Bold grades inspired by film scenes, for mood and drama"),
+    SMARTPHONE("Smartphone Style", "Looks in the manner of flagship phone cameras"),
+    INSTANT_FILM("Instant Film", "Snapshot looks: flash, night, daylight and portrait"),
+    INSTANT("Instant Classics", "Vintage instant prints: faded, warm, sepia and mono"),
 }
 
 data class CameraFilter(
@@ -161,7 +162,7 @@ data class CameraUiState(
     val enableShutterHaptics: Boolean = true,
     val soundsEnabled: Boolean = true,
     val volumeShutter: Boolean = true,
-    val burstDetail: Boolean = true,
+    val burstDetail: Boolean = false,
     /** Length of the long exposure in progress, if any. */
     val exposingSeconds: Float? = null,
     val update: UpdateState = UpdateState(),
@@ -178,6 +179,7 @@ data class CameraUiState(
     val frontLenses: List<HardwareLens> = emptyList(),
     val activeLens: HardwareLens? = null,
     val selectedCategory: FilterCategory = FilterCategory.CAMERA,
+    val favoriteFilters: Set<String> = emptySet(),
     val selectedFilter: CameraFilter = FilterCatalog.DEFAULT_FILTER,
     val filterIntensity: Float = 1f,
     val palette: ColorPalette = ColorPalette(),

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.pm.ActivityInfo
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -58,13 +59,22 @@ class MainActivity : ComponentActivity() {
         val fastest = display.supportedModes
             .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
             .maxByOrNull { it.refreshRate } ?: return
-        window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
+        window.attributes = window.attributes.apply {
+            preferredDisplayModeId = fastest.modeId
+            // Some phones heed only the rate
+            preferredRefreshRate = fastest.refreshRate
+        }
+    }
+
+    /** Some phones drop back to 60 Hz after the app has been away. */
+    override fun onResume() {
+        super.onResume()
+        preferSmoothestRefreshRate()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        preferSmoothestRefreshRate()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -105,6 +115,15 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                // The camera keeps its layout and turns its controls; the gallery turns as a whole
+                LaunchedEffect(uiState.showGallery) {
+                    requestedOrientation = if (uiState.showGallery) {
+                        ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                    } else {
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    }
+                }
+
                 // Camera and gallery fade into each other
                 val screen = when {
                     !hasCameraPermission -> 0
@@ -135,6 +154,7 @@ class MainActivity : ComponentActivity() {
                             onSelectPhoto = viewModel::selectGalleryPhoto,
                             onShare = { viewModel.sharePhoto(it.uri) },
                             onOpenExternal = { viewModel.openPhotoExternal(it.uri) },
+                            onStepPhoto = viewModel::stepGalleryPhoto,
                             onDelete = viewModel::deletePhoto,
                             onBackToCamera = viewModel::closeGallery,
                             modifier = Modifier.fillMaxSize(),

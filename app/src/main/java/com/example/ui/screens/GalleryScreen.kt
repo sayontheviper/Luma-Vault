@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.swipeToStep
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -76,6 +77,7 @@ fun GalleryScreen(
     onShare: (CapturedPhoto) -> Unit,
     onOpenExternal: (CapturedPhoto) -> Unit,
     onDelete: (CapturedPhoto) -> Unit,
+    onStepPhoto: (Int) -> Unit,
     onBackToCamera: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -225,7 +227,7 @@ fun GalleryScreen(
                     model = selectedPhoto.uri,
                     contentDescription = selectedPhoto.displayName,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().swipeToStep(stepWidth = 64.dp, onStep = onStepPhoto),
                 )
 
                 // Top Bar

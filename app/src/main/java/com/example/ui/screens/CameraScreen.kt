@@ -1,5 +1,22 @@
 package com.example.ui.screens
 
+import com.example.ui.components.isSideways
+import com.example.ui.components.turnedPanel
+import com.example.ui.components.LocalPhoneTurn
+import com.example.model.AspectRatioOption
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.animateFloatAsState
+import kotlin.math.abs
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import android.graphics.ColorMatrixColorFilter
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +40,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,7 +75,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -143,7 +158,24 @@ fun CameraScreen(
         value = if (filter.id == FilterCatalog.DEFAULT_FILTER.id) null
         else withContext(Dispatchers.IO) { runCatching { PresetLuts.load(context, filter) }.getOrNull() }
     }
-    val previewEffect = remember(lutTable, uiState.filterIntensity, uiState.palette) {
+    val filterEffect = remember(lutTable, uiState.selectedFilter, uiState.filterIntensity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !hasActiveFilter) {
+            null
+        } else {
+        val table = lutTable
+        val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && table != null) {
+            runCatching { PresetLuts.previewEffect(table, uiState.filterIntensity) }.getOrNull()
+        } else {
+            null
+        }
+        (exact ?: AndroidRenderEffect.createColorFilterEffect(
+            ColorMatrixColorFilter(
+                FilterCatalog.blendedMatrix(uiState.selectedFilter, uiState.filterIntensity)
+            )
+        ))
+        }
+    }
+    val previewEffect = remember(filterEffect, uiState.palette) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             null
         } else {
@@ -151,19 +183,6 @@ fun CameraScreen(
                 AndroidRenderEffect.createColorFilterEffect(
                     ColorMatrixColorFilter(uiState.palette.matrix())
                 )
-            }
-            val filterEffect = if (!hasActiveFilter) null else {
-                val table = lutTable
-                val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && table != null) {
-                    runCatching { PresetLuts.previewEffect(table, uiState.filterIntensity) }.getOrNull()
-                } else {
-                    null
-                }
-                (exact ?: AndroidRenderEffect.createColorFilterEffect(
-                    ColorMatrixColorFilter(
-                        FilterCatalog.blendedMatrix(uiState.selectedFilter, uiState.filterIntensity)
-                    )
-                ))
             }
             val combined = if (filterEffect != null && paletteEffect != null) {
                 AndroidRenderEffect.createChainEffect(filterEffect, paletteEffect)
@@ -174,76 +193,122 @@ fun CameraScreen(
         }
     }
 
-    Box(
+    val turn by viewModel.cameraEngine.controlTurn.collectAsStateWithLifecycle()
+    val angle = animateFloatAsState(turn, tween(280), label = "turn")
+
+    CompositionLocalProvider(LocalPhoneTurn provides angle) {
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianBlack),
+            .background(ObsidianBlack)
+            // Two fingers zoom; one finger slid sideways changes the option that is open
+            .pointerInput(uiState.isCameraReady) {
+                val stepWidth = 56.dp.toPx()
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var moved = Offset.Zero
+                    var zoomed = false
+                    var stepped = false
+                    do {
+                        val event = awaitPointerEvent()
+                        // Sliders, lists and buttons above have first claim on a drag
+                        if (event.changes.any { it.isConsumed }) break
+                        if (event.changes.count { it.pressed } > 1) {
+                            zoomed = true
+                            val zoom = event.calculateZoom()
+                            if (zoom != 1f) viewModel.setZoomRatio(latest.currentZoomRatio * zoom)
+                            event.changes.forEach { it.consume() }
+                        } else if (!zoomed) {
+                            moved += event.calculatePan()
+                            if (abs(moved.x) > viewConfiguration.touchSlop && abs(moved.x) > abs(moved.y)) {
+                                event.changes.forEach { it.consume() }
+                                if (!stepped && abs(moved.x) > stepWidth) {
+                                    stepped = true
+                                    viewModel.swipeViewfinder(if (moved.x < 0) 1 else -1)
+                                }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            // A tap beside the picture closes whatever is open
+            .pointerInput(Unit) { detectTapGestures { viewModel.closePanels() } },
     ) {
-        // Colour effects apply to the preview layer
+        // The window onto the camera has the shape of the photo that will be saved
+        val screenShape = maxWidth / maxHeight
+        SideEffect { viewModel.viewportRatio = screenShape }
+        val option = uiState.aspectRatio
+        val shape = if (option == AspectRatioOption.FULL) screenShape else option.ratioWidth / option.ratioHeight
+        val viewWidth = minOf(maxWidth, maxHeight * shape)
+        val viewHeight = viewWidth / shape
+        // The camera's frame is 4:3 (upright here); it covers the window and the rest is cut off
+        val frameWidth = maxOf(viewWidth, viewHeight * SENSOR_SHAPE)
+        val frameHeight = frameWidth / SENSOR_SHAPE
+        val top = (maxHeight - viewHeight) * 0.36f
+
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { renderEffect = previewEffect },
+                .align(Alignment.TopCenter)
+                .offset(y = top)
+                .size(viewWidth, viewHeight)
+                .clipToBounds()
+                .pointerInput(option) {
+                    detectTapGestures { offset ->
+                        if (latest.activePanel != ActivePanel.NONE) {
+                            viewModel.closePanels()
+                        } else if (size.width > 0 && size.height > 0) {
+                            viewModel.onTapToFocus(
+                                normX = offset.x / size.width.toFloat(),
+                                normY = offset.y / size.height.toFloat(),
+                                absX = offset.x + (frameWidth.toPx() - size.width) / 2f,
+                                absY = offset.y + (frameHeight.toPx() - size.height) / 2f,
+                                previewView = previewView,
+                            )
+                        }
+                    }
+                },
         ) {
-            // 1. Live CameraX Preview Surface with real-time ColorMatrix filter preview
-            AndroidView(
-                factory = { previewView },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { size ->
-                        if (size.height > 0) {
-                            viewModel.viewportRatio = size.width.toFloat() / size.height.toFloat()
-                        }
-                    }
-                    .pointerInput(uiState.isCameraReady) {
-                        detectTransformGestures { _, _, zoom, _ ->
-                            if (zoom != 1f) {
-                                viewModel.setZoomRatio(latest.currentZoomRatio * zoom)
-                            }
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures { offset ->
-                            if (latest.activePanel != ActivePanel.NONE) {
-                                viewModel.closePanels()
-                            } else if (size.width > 0 && size.height > 0) {
-                                viewModel.onTapToFocus(
-                                    normX = offset.x / size.width.toFloat(),
-                                    normY = offset.y / size.height.toFloat(),
-                                    absX = offset.x,
-                                    absY = offset.y,
-                                    previewView = previewView,
-                                )
-                            }
-                        }
-                    },
-            )
-        }
-
-        // Subtle color-wash preview fallback for API 24-30 where RenderEffect isn't supported
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && hasActiveFilter) {
+            // Colour effects apply to the preview layer
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Color(uiState.selectedFilter.swatchStartHex)
-                            .copy(alpha = (0.14f * uiState.filterIntensity).coerceIn(0f, 0.2f))
-                    )
+                    .graphicsLayer {
+                        renderEffect = previewEffect
+                        clip = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                AndroidView(
+                    factory = { previewView },
+                    modifier = Modifier.requiredSize(frameWidth, frameHeight),
+                )
+            }
+
+            // Subtle color-wash preview fallback for API 24-30 where RenderEffect isn't supported
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && hasActiveFilter) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Color(uiState.selectedFilter.swatchStartHex)
+                                .copy(alpha = (0.14f * uiState.filterIntensity).coerceIn(0f, 0.2f))
+                        )
+                )
+            }
+
+            // Grids, level and focus ring, drawn over the picture itself
+            ViewfinderOverlays(
+                aspectRatio = uiState.aspectRatio,
+                gridStyle = uiState.gridStyle,
+                guideOrientation = uiState.guideOrientation,
+                showHorizonLevel = uiState.showHorizonLevel,
+                rollAngle = { roll.value },
+                focusX = uiState.focusPointX,
+                focusY = uiState.focusPointY,
+                showFocusReticle = uiState.showFocusReticle,
+                shutterPulseAlpha = shutterPulse.value,
             )
         }
-
-        // 2. Viewfinder Overlays (Aspect ratio crop mask, grids, horizon leveler, focus reticle)
-        ViewfinderOverlays(
-            aspectRatio = uiState.aspectRatio,
-            gridStyle = uiState.gridStyle,
-            guideOrientation = uiState.guideOrientation,
-            showHorizonLevel = uiState.showHorizonLevel,
-            rollAngle = { roll.value },
-            focusX = uiState.focusPointX,
-            focusY = uiState.focusPointY,
-            showFocusReticle = uiState.showFocusReticle,
-            shutterPulseAlpha = shutterPulse.value,
-        )
 
         // 3. Floating Edge-to-Edge Liquid Glass Chrome. Pro mode has a screen of its own.
         AnimatedContent(
@@ -263,6 +328,7 @@ fun CameraScreen(
                 onCycleFlash = viewModel::cycleFlashMode,
                 onToggleFramingPanel = { viewModel.togglePanel(ActivePanel.FRAMING) },
                 onCycleResolution = viewModel::cycleResolutionMode,
+                onOpenFavorites = viewModel::toggleFavorites,
                 onToggleMirror = viewModel::toggleMirrorFrontPhotos,
                 onOpenSettings = { viewModel.togglePanel(ActivePanel.SETTINGS) },
             )
@@ -339,6 +405,12 @@ fun CameraScreen(
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp),
+                // Turned sideways, a panel stands along the edge that is now at the bottom
+                contentAlignment = when {
+                    !isSideways(turn) -> Alignment.TopCenter
+                    (turn % 360f + 360f) % 360f < 180f -> Alignment.TopStart
+                    else -> Alignment.TopEnd
+                },
             ) {
                 this@Column.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.FRAMING,
@@ -346,6 +418,7 @@ fun CameraScreen(
                     exit = panelExit,
                 ) {
                     FramingPanel(
+                        modifier = Modifier.turnedPanel(turn, angle).keepTaps(),
                         aspectRatio = uiState.aspectRatio,
                         gridStyle = uiState.gridStyle,
                         guideOrientation = uiState.guideOrientation,
@@ -364,9 +437,12 @@ fun CameraScreen(
                     exit = panelExit,
                 ) {
                     FilterDrawer(
+                        modifier = Modifier.turnedPanel(turn, angle).keepTaps(),
                         selectedCategory = uiState.selectedCategory,
                         selectedFilter = uiState.selectedFilter,
                         intensity = uiState.filterIntensity,
+                        favorites = uiState.favoriteFilters,
+                        onToggleFavorite = viewModel::toggleFavorite,
                         onSelectCategory = viewModel::selectFilterCategory,
                         onSelectFilter = viewModel::selectFilter,
                         onIntensityChange = viewModel::setFilterIntensity,
@@ -380,8 +456,10 @@ fun CameraScreen(
                     exit = panelExit,
                 ) {
                     StylesPanel(
+                        modifier = Modifier.turnedPanel(turn, angle).keepTaps(),
                         palette = uiState.palette,
                         onChange = viewModel::setPalette,
+                        onStepStyle = viewModel::stepStyle,
                         onClose = viewModel::closePanels,
                     )
                 }
@@ -392,6 +470,7 @@ fun CameraScreen(
                     exit = panelExit,
                 ) {
                     SettingsSheet(
+                        modifier = Modifier.turnedPanel(turn, angle).keepTaps(),
                         uiState = uiState,
                         onToggleMirror = viewModel::toggleMirrorFrontPhotos,
                         onSelectProfile = viewModel::setProcessingProfile,
@@ -407,6 +486,7 @@ fun CameraScreen(
                         onSetBurstDetail = viewModel::setBurstDetail,
                         onUpdate = viewModel::onUpdateButton,
                         onSetAccent = viewModel::setAccent,
+                        onStepAccent = viewModel::stepAccent,
                         onClose = viewModel::closePanels,
                     )
                 }
@@ -419,6 +499,8 @@ fun CameraScreen(
                 uiState = uiState,
                 onSelectLens = viewModel::selectLens,
                 onSelectLighting = viewModel::selectLighting,
+                onStepLighting = viewModel::stepLighting,
+                onStepLens = viewModel::stepLens,
                 onToggleFilters = { viewModel.togglePanel(ActivePanel.FILTERS) },
                 onToggleStyles = { viewModel.togglePanel(ActivePanel.PALETTE) },
                 onOpenPro = viewModel::enterProMode,
@@ -429,4 +511,10 @@ fun CameraScreen(
             )
         } }
     }
+    }
 }
+
+private fun Modifier.keepTaps() = pointerInput(Unit) { detectTapGestures { } }
+
+/** Width over height of the camera frame with the phone upright. */
+private const val SENSOR_SHAPE = 3f / 4f

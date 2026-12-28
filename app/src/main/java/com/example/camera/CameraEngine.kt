@@ -1,5 +1,8 @@
 package com.example.camera
 
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.content.Context
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -92,6 +95,9 @@ class CameraEngine(private val context: Context) {
     // How the phone is being held. The screen stays portrait, so this comes from the motion sensor
     // and works even with auto-rotate switched off.
     @Volatile private var heldRotation: Int? = null
+    private val turn = MutableStateFlow(0f)
+    /** Degrees to turn the on-screen controls; keeps counting so that they take the short way. */
+    val controlTurn = turn.asStateFlow()
     private val orientationListener = object : OrientationEventListener(context) {
         override fun onOrientationChanged(degrees: Int) {
             if (degrees == ORIENTATION_UNKNOWN) return // lying flat: keep the last answer
@@ -105,6 +111,13 @@ class CameraEngine(private val context: Context) {
                 3 -> Surface.ROTATION_90
                 else -> Surface.ROTATION_0
             }
+            val upright = when (heldRotation) {
+                Surface.ROTATION_90 -> 90f
+                Surface.ROTATION_180 -> 180f
+                Surface.ROTATION_270 -> -90f
+                else -> 0f
+            }
+            turn.value += (((upright - turn.value) % 360f) + 540f) % 360f - 180f
         }
     }
 
@@ -208,6 +221,12 @@ class CameraEngine(private val context: Context) {
             .build()
 
         val previewBuilder = Preview.Builder()
+            // The same 4:3 shape as the photo, so nothing appears in one that wasn't in the other
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .build()
+            )
             .setTargetRotation(displayRotation)
         val previewExtender = Camera2Interop.Extender(previewBuilder)
         if (physicalId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -226,11 +245,15 @@ class CameraEngine(private val context: Context) {
                 }
             }
         })
+        if (physicalId == null) smoothestPreviewRate(lens)?.let {
+            previewExtender.setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it)
+        }
         val preview = previewBuilder.build()
             .also { it.surfaceProvider = previewView.surfaceProvider }
 
         val imageCaptureBuilder = ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            // Takes the frame straight away instead of waiting for the camera to settle first
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
             .setResolutionSelector(resolutionSelector)
             .setTargetRotation(displayRotation)
             .setJpegQuality(96)
@@ -312,6 +335,20 @@ class CameraEngine(private val context: Context) {
             exposureMax = expRange.upper,
             hasFlash = camera.cameraInfo.hasFlashUnit(),
         )
+    }
+
+    /**
+     * 60 frames a second where the camera offers it, choosing the range that may slow down the
+     * most in dim light so that the picture doesn't darken.
+     */
+    private fun smoothestPreviewRate(lens: HardwareLens?): Range<Int>? {
+        val id = lens?.id ?: return null
+        return runCatching {
+            cameraManager?.getCameraCharacteristics(id)
+                ?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+                ?.filter { it.upper == 60 }
+                ?.minByOrNull { it.lower }
+        }.getOrNull()
     }
 
     @OptIn(ExperimentalCamera2Interop::class)

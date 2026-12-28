@@ -1,5 +1,7 @@
 package com.example.viewmodel
 
+import com.example.model.FilterCatalog
+import com.example.model.ColorStyle
 import android.app.Application
 import android.content.Context
 import android.hardware.Sensor
@@ -103,6 +105,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 state.copy(
                     mirrorFrontPhotos = prefs.mirrorFrontPhotos,
                     palette = prefs.palette,
+                    favoriteFilters = prefs.favoriteFilters,
                     aspectRatio = prefs.aspectRatio,
                     resolutionMode = prefs.resolutionMode,
                     processingProfile = prefs.processingProfile,
@@ -472,6 +475,30 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(activePanel = ActivePanel.NONE) }
     }
 
+    fun toggleFavorite(filter: CameraFilter) {
+        if (filter.id == FilterCatalog.DEFAULT_FILTER.id) return
+        val before = _uiState.value.favoriteFilters
+        val adding = filter.id !in before
+        val after = if (adding) before + filter.id else before - filter.id
+        feedback.play(if (adding) Cue.SWITCH_ON else Cue.SWITCH_OFF)
+        _uiState.update { it.copy(favoriteFilters = after) }
+        viewModelScope.launch { preferences.setFavoriteFilters(after) }
+        showStatus(if (adding) "Added to favourites" else "Removed from favourites")
+    }
+
+    /** The top bar's star: the filter drawer, opened on the favourites. */
+    fun toggleFavorites() {
+        val state = _uiState.value
+        val showing = state.activePanel == ActivePanel.FILTERS && state.selectedCategory == FilterCategory.FAVORITES
+        feedback.play(if (showing) Cue.PANEL_CLOSE else Cue.PANEL_OPEN)
+        _uiState.update {
+            it.copy(
+                selectedCategory = FilterCategory.FAVORITES,
+                activePanel = if (showing) ActivePanel.NONE else ActivePanel.FILTERS,
+            )
+        }
+    }
+
     fun selectFilterCategory(category: FilterCategory) {
         _uiState.update { it.copy(selectedCategory = category) }
     }
@@ -485,9 +512,75 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(filterIntensity = intensity.coerceIn(0f, 1f)) }
     }
 
+    private var paletteSave: kotlinx.coroutines.Job? = null
+
     fun setPalette(palette: ColorPalette) {
         _uiState.update { it.copy(palette = palette) }
-        viewModelScope.launch { preferences.setPalette(palette) }
+        // A drag changes this many times a second; store it once it settles
+        paletteSave?.cancel()
+        paletteSave = viewModelScope.launch {
+            delay(300)
+            preferences.setPalette(palette)
+        }
+    }
+
+    // Sliding sideways moves to the neighbouring option. None of these wrap around.
+
+    fun stepStyle(step: Int) {
+        val current = _uiState.value.palette.style
+        val next = ColorStyle.entries.getOrNull(current.ordinal + step) ?: return
+        feedback.play(Cue.DIAL)
+        setPalette(ColorPalette(style = next))
+    }
+
+    fun stepLighting(step: Int) {
+        val next = LightingMode.entries.getOrNull(_uiState.value.lighting.ordinal + step)
+        if (next != null) selectLighting(next) else if (step > 0) enterProMode()
+    }
+
+    fun stepLens(step: Int) {
+        val state = _uiState.value
+        val lenses = state.activeLensesForFacing
+        val at = lenses.indexOfFirst { it.displayLabel == state.activeLens?.displayLabel }
+        if (at >= 0) lenses.getOrNull(at + step)?.let(::selectLens)
+    }
+
+    /** Through the filters of one category, then on into the next. */
+    fun stepFilter(step: Int) {
+        val state = _uiState.value
+        var category = state.selectedCategory
+        var list = FilterCatalog.filtersFor(category, state.favoriteFilters)
+        var at = list.indexOfFirst { it.id == state.selectedFilter.id }.coerceAtLeast(0) + step
+        if (at !in list.indices) {
+            category = FilterCategory.entries.getOrNull(category.ordinal + step) ?: return
+            list = FilterCatalog.filtersFor(category, state.favoriteFilters)
+            // Going forward skips the new category's "None"
+            at = if (step > 0) 1.coerceAtMost(list.lastIndex) else list.lastIndex
+        }
+        selectFilterCategory(category)
+        selectFilter(list[at])
+    }
+
+    fun stepAccent(step: Int) {
+        AccentTheme.entries.getOrNull(Accent.current.ordinal + step)?.let(::setAccent)
+    }
+
+    fun stepGalleryPhoto(step: Int) {
+        val state = _uiState.value
+        val at = state.vaultPhotos.indexOfFirst { it.uri == state.selectedGalleryPhoto?.uri }
+        if (at >= 0) state.vaultPhotos.getOrNull(at + step)?.let(::selectGalleryPhoto)
+    }
+
+    /** A sideways slide on the viewfinder changes whatever is open. */
+    fun swipeViewfinder(step: Int) {
+        val state = _uiState.value
+        if (state.proMode) return
+        when (state.activePanel) {
+            ActivePanel.PALETTE -> stepStyle(step)
+            ActivePanel.FILTERS -> stepFilter(step)
+            ActivePanel.NONE -> stepLighting(step)
+            else -> Unit
+        }
     }
 
     fun setAccent(accent: AccentTheme) {
@@ -678,7 +771,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     }
                     feedback.play(Cue.SAVED)
                     showStatus(
-                        "Saved · ${saved.megapixelsLabel} · ${String.format(java.util.Locale.US, "%.1f", outcome.seconds)} s" +
+                        "Saved · ${saved.megapixelsLabel} · " + String.format(
+                            java.util.Locale.US, "%.1f s (shot %.1f)", outcome.seconds, outcome.shotSeconds,
+                        ) +
                             (saved.note?.let { " · $it" } ?: "")
                     )
                 }.onFailure {

@@ -4,8 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +69,8 @@ fun BottomControlDock(
     uiState: CameraUiState,
     onSelectLens: (HardwareLens) -> Unit,
     onSelectLighting: (LightingMode) -> Unit,
+    onStepLighting: (Int) -> Unit,
+    onStepLens: (Int) -> Unit,
     onToggleFilters: () -> Unit,
     onToggleStyles: () -> Unit,
     onOpenPro: () -> Unit,
@@ -113,6 +113,7 @@ fun BottomControlDock(
                 Row(
                     modifier = Modifier
                         .liquidGlass(shape = RoundedCornerShape(26.dp))
+                        .swipeToStep(stepWidth = 32.dp, onStep = onStepLens)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -125,6 +126,7 @@ fun BottomControlDock(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(48.dp)
+                                .turnsWithPhone()
                                 .clip(CircleShape)
                                 .background(fill)
                                 .border(
@@ -170,7 +172,7 @@ fun BottomControlDock(
         Row(
             modifier = Modifier
                 .liquidGlass(shape = RoundedCornerShape(22.dp))
-                .horizontalScroll(rememberScrollState())
+                .swipeToStep(onStep = onStepLighting)
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -190,13 +192,13 @@ fun BottomControlDock(
                             indication = ripple(color = LumaGoldBright),
                             interactionSource = null,
                         )
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 9.dp, vertical = 8.dp)
                         .testTag("mode_${mode.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = mode.label,
-                        style = MaterialTheme.typography.labelLarge.copy(
+                        style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         ),
                         color = if (isSelected) LumaGoldBright else SilverText,
@@ -210,13 +212,13 @@ fun BottomControlDock(
                     .clip(RoundedCornerShape(18.dp))
                     .background(Color.Transparent)
                     .clickable(role = Role.Button, onClick = onOpenPro)
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 9.dp, vertical = 8.dp)
                     .testTag("mode_pro"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "PRO",
-                    style = MaterialTheme.typography.labelLarge.copy(
+                    style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Medium,
                     ),
                     color = SilverText,
@@ -236,6 +238,7 @@ fun BottomControlDock(
             Box(
                 modifier = Modifier
                     .size(56.dp)
+                    .turnsWithPhone()
                     .liquidGlass(shape = RoundedCornerShape(16.dp))
                     .clickable(
                         role = Role.Button,
@@ -313,7 +316,7 @@ fun BottomControlDock(
                         imageVector = Icons.Outlined.Cameraswitch,
                         contentDescription = null,
                         tint = if (uiState.isFrontCamera) LumaGoldBright else IvoryWhite,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(24.dp).turnsWithPhone(),
                     )
                 }
             }
@@ -355,7 +358,7 @@ private fun DockShortcutPill(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (active) LumaGoldBright else IvoryWhite,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(16.dp).turnsWithPhone(),
             )
             Text(
                 text = label,

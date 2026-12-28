@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.hardware.camera2.CameraMetadata
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,7 +12,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +80,7 @@ private val SHUTTER_STOPS = listOf(
 ).map { 1_000_000_000L / it } + listOf(1L, 2L, 4L, 8L, 15L, 30L).map { it * 1_000_000_000L }
 
 /** The Pro screen: the viewfinder shows through, with a half-circle dial for manual control. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProScreen(uiState: CameraUiState, viewModel: CameraViewModel, modifier: Modifier = Modifier) {
     val caps = uiState.proCapabilities
@@ -189,9 +190,19 @@ fun ProScreen(uiState: CameraUiState, viewModel: CameraViewModel, modifier: Modi
             modifier = Modifier.fillMaxWidth().background(ObsidianBlack.copy(alpha = 0.72f)).padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Tap a control, or slide across them to move to the next
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .swipeToStep(repeat = true) { step ->
+                        available.getOrNull(available.indexOf(control) + step)?.let {
+                            chosen = it
+                            viewModel.dialTick()
+                        }
+                    }
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 available.forEach { c ->
                     // Compensation has no effect once ISO or shutter is set by hand
