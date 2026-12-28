@@ -142,6 +142,7 @@ object ImageEnhance {
         // that need it. Fixed point (8 bits per pass) keeps it quick.
         val cache = workspace.cache
         val cached = workspace.cached
+        cached.fill(-1)
         fun widened(sy: Int): IntArray {
             val slot = sy and 3
             val out = cache[slot]
