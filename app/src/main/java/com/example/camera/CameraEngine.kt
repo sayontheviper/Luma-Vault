@@ -37,6 +37,7 @@ import com.example.model.HardwareLens
 import com.example.model.ProCapabilities
 import com.example.model.ProSettings
 import com.example.model.ResolutionMode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -436,6 +437,23 @@ class CameraEngine(private val context: Context) {
             takingLongExposure = false
             applyProSettings()
         }
+    }
+
+    /** [count] frames in quick succession. If a later one fails, the earlier ones are still used. */
+    suspend fun captureBurst(count: Int): List<File> = cameraMutex.withLock {
+        val files = mutableListOf(captureWithCameraX())
+        for (i in 1 until count) {
+            files += try {
+                captureWithCameraX()
+            } catch (e: CancellationException) {
+                files.forEach { it.delete() }
+                throw e
+            } catch (e: Exception) {
+                Log.w("CameraEngine", "Burst frame failed", e)
+                break
+            }
+        }
+        files
     }
 
     private suspend fun captureWithCameraX(): File {

@@ -161,6 +161,7 @@ data class CameraUiState(
     val enableShutterHaptics: Boolean = true,
     val soundsEnabled: Boolean = true,
     val volumeShutter: Boolean = true,
+    val burstDetail: Boolean = true,
     /** Length of the long exposure in progress, if any. */
     val exposingSeconds: Float? = null,
     val update: UpdateState = UpdateState(),

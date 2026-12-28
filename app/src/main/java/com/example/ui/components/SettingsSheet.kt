@@ -79,6 +79,7 @@ fun SettingsSheet(
     onSetHaptics: (Boolean) -> Unit,
     onSetSounds: (Boolean) -> Unit,
     onSetVolumeShutter: (Boolean) -> Unit,
+    onSetBurstDetail: (Boolean) -> Unit,
     onUpdate: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -294,6 +295,13 @@ fun SettingsSheet(
                 onCheckedChange = onSetHaptics,
             )
 
+            SettingsSwitchTile(
+                title = "Burst Detail (2×)",
+                subtitle = "Merges 3 frames for finer detail. Hold still; saving takes longer",
+                checked = uiState.burstDetail,
+                testTag = "settings_burst_switch",
+                onCheckedChange = onSetBurstDetail,
+            )
             SettingsSwitchTile(
                 title = "App Sounds",
                 subtitle = "Shutter, button, dial and saved sounds",

@@ -11,10 +11,15 @@ object Parallel {
 
     private val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
 
-    fun strips(height: Int, stripRows: Int, worker: () -> (top: Int, rows: Int) -> Unit) {
+    fun strips(
+        height: Int,
+        stripRows: Int,
+        maxThreads: Int = cores,
+        worker: () -> (top: Int, rows: Int) -> Unit,
+    ) {
         val next = AtomicInteger()
         var failure: Throwable? = null
-        val threads = List(cores) {
+        val threads = List(maxThreads.coerceIn(1, cores)) {
             Thread {
                 try {
                     val work = worker()

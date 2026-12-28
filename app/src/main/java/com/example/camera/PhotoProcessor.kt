@@ -69,6 +69,8 @@ class PhotoProcessor(private val context: Context) {
 
     data class ProcessRequest(
         val rawFile: File,
+        /** Further frames of the same scene, merged for detail in the 2x option. */
+        val burstFiles: List<File> = emptyList(),
         val isFrontCamera: Boolean,
         val mirrorFrontPhotos: Boolean,
         val aspectRatio: AspectRatioOption,
@@ -98,6 +100,7 @@ class PhotoProcessor(private val context: Context) {
             }
         } finally {
             request.rawFile.delete()
+            request.burstFiles.forEach { it.delete() }
         }
     }
 
@@ -138,6 +141,19 @@ class PhotoProcessor(private val context: Context) {
                 cropped.copy(Bitmap.Config.ARGB_8888, true).also { cropped.recycle() }
             }
 
+            // Several frames are merged straight into the 2x size; one frame is enlarged later
+            var merged = false
+            if (request.resolutionMode == ResolutionMode.MP_25 && request.burstFiles.isNotEmpty()) {
+                val result = mergeBurst(working, request)
+                if (result != null) {
+                    working.recycle()
+                    working = result
+                    merged = true
+                } else {
+                    note = "not enough memory to merge the burst, enlarged one frame"
+                }
+            }
+
             // Faces are searched on a small copy while the full photo is being sharpened
             var faceCopy: Bitmap? = null
             var search: FutureTask<List<Face>>? = null
@@ -166,7 +182,7 @@ class PhotoProcessor(private val context: Context) {
             }
 
             // 5. The 2x option enlarges the camera's own frame to twice the megapixels
-            if (request.resolutionMode == ResolutionMode.MP_25) {
+            if (request.resolutionMode == ResolutionMode.MP_25 && !merged) {
                 val pixels = working.width.toLong() * working.height
                 val target = min(pixels * 2, MAX_OUTPUT_PIXELS)
                 if (target > pixels + 100_000L) {
@@ -327,6 +343,49 @@ class PhotoProcessor(private val context: Context) {
         val x = (w - cropW) / 2
         val y = (h - cropH) / 2
         return Bitmap.createBitmap(source, x, y, cropW, cropH)
+    }
+
+    private class BitmapFrame(private val bitmap: Bitmap) : SuperRes.Frame {
+        override val width get() = bitmap.width
+        override val height get() = bitmap.height
+        override fun read(dst: IntArray, top: Int, rows: Int) =
+            bitmap.getPixels(dst, 0, width, 0, top, width, rows)
+    }
+
+    /** The reference and the other burst frames merged at twice the megapixels, or null. */
+    private fun mergeBurst(reference: Bitmap, request: ProcessRequest): Bitmap? {
+        val others = ArrayList<Bitmap>()
+        var out: Bitmap? = null
+        try {
+            for (file in request.burstFiles) {
+                val decoded = decodeOrientedBitmap(
+                    file, request.isFrontCamera && request.mirrorFrontPhotos, Long.MAX_VALUE / 200,
+                )
+                val cropped = cropToAspectRatio(decoded, request.aspectRatio, request.viewportRatio)
+                if (cropped !== decoded) decoded.recycle()
+                if (cropped.width == reference.width && cropped.height == reference.height) {
+                    others.add(cropped)
+                } else {
+                    cropped.recycle()
+                }
+            }
+            if (others.isEmpty()) return null
+            val pixels = reference.width.toLong() * reference.height
+            val (width, height) = ImageEnhance.sizeFor(
+                reference.width, reference.height, min(pixels * 2, MAX_OUTPUT_PIXELS),
+            )
+            val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            out = target
+            SuperRes.merge((listOf(reference) + others).map { BitmapFrame(it) }, width, height) { rows, top, count ->
+                synchronized(target) { target.setPixels(rows, 0, width, 0, top, width, count) }
+            }
+            return target
+        } catch (_: OutOfMemoryError) {
+            out?.recycle()
+            return null
+        } finally {
+            others.forEach { it.recycle() }
+        }
     }
 
     /** Tone curve plus noise-aware sharpening, in place, holding only three rows at a time. */

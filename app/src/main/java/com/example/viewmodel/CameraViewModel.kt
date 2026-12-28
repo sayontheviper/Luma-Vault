@@ -51,6 +51,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.atan2
 
+private const val BURST_FRAMES = 3
+
 class CameraViewModel(application: Application) : AndroidViewModel(application), SensorEventListener {
 
     private val appContext: Context = application.applicationContext
@@ -104,6 +106,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     enableShutterHaptics = prefs.enableShutterHaptics,
                     soundsEnabled = prefs.soundsEnabled,
                     volumeShutter = prefs.volumeShutter,
+                    burstDetail = prefs.burstDetail,
                     rearLenses = lensInfo.rearLenses,
                     frontLenses = lensInfo.frontLenses,
                     activeLens = defaultRear,
@@ -382,6 +385,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         feedback.play(Cue.TAP)
     }
 
+    fun setBurstDetail(enabled: Boolean) {
+        _uiState.update { it.copy(burstDetail = enabled) }
+        viewModelScope.launch { preferences.setBurstDetail(enabled) }
+        feedback.play(Cue.TAP)
+    }
+
     fun setVolumeShutter(enabled: Boolean) {
         _uiState.update { it.copy(volumeShutter = enabled) }
         viewModelScope.launch { preferences.setVolumeShutter(enabled) }
@@ -537,7 +546,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             var queued = false
             try {
                 val started = android.os.SystemClock.elapsedRealtime()
-                val rawFile = cameraEngine.captureTempPhoto()
+                // A flash or a long exposure can't be repeated quickly, so those take one frame
+                val flashMayFire = !state.isFrontCamera &&
+                    (state.flashMode == FlashModeOption.ON || state.flashMode == FlashModeOption.AUTO)
+                val burst = state.resolutionMode == ResolutionMode.MP_25 && state.burstDetail &&
+                    !flashMayFire && exposure == null
+                if (burst) showStatus("Hold still…")
+                val files = if (burst) {
+                    cameraEngine.captureBurst(BURST_FRAMES)
+                } else {
+                    listOf(cameraEngine.captureTempPhoto())
+                }
+                val rawFile = files.first()
                 pendingPhotos++
                 queued = true
                 _uiState.update { it.copy(isCapturing = false, isProcessing = true, exposingSeconds = null) }
@@ -546,6 +566,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 val processed = processingMutex.withLock { photoProcessor.processAndSave(
                     PhotoProcessor.ProcessRequest(
                         rawFile = rawFile,
+                        burstFiles = files.drop(1),
                         isFrontCamera = state.isFrontCamera,
                         mirrorFrontPhotos = state.mirrorFrontPhotos,
                         aspectRatio = state.aspectRatio,

@@ -37,6 +37,7 @@ data class StoredCameraPrefs(
     val enableShutterHaptics: Boolean = true,
     val soundsEnabled: Boolean = true,
     val volumeShutter: Boolean = true,
+    val burstDetail: Boolean = true,
 )
 
 class CameraPreferences(private val context: Context) {
@@ -62,6 +63,7 @@ class CameraPreferences(private val context: Context) {
         val HEIC = booleanPreferencesKey("save_heic")
         val HAPTICS = booleanPreferencesKey("enable_shutter_haptics")
         val SOUNDS = booleanPreferencesKey("enable_sounds")
+        val BURST_DETAIL = booleanPreferencesKey("burst_detail")
         val VOLUME_SHUTTER = booleanPreferencesKey("volume_shutter")
     }
 
@@ -108,6 +110,7 @@ class CameraPreferences(private val context: Context) {
             enableShutterHaptics = prefs[Keys.HAPTICS] ?: true,
             soundsEnabled = prefs[Keys.SOUNDS] ?: true,
             volumeShutter = prefs[Keys.VOLUME_SHUTTER] ?: true,
+            burstDetail = prefs[Keys.BURST_DETAIL] ?: true,
         )
     }
 
@@ -168,6 +171,10 @@ class CameraPreferences(private val context: Context) {
 
     suspend fun setSoundsEnabled(enabled: Boolean) {
         context.lumaDataStore.edit { it[Keys.SOUNDS] = enabled }
+    }
+
+    suspend fun setBurstDetail(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.BURST_DETAIL] = enabled }
     }
 
     suspend fun setVolumeShutter(enabled: Boolean) {
