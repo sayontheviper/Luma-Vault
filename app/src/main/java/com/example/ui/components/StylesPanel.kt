@@ -1,16 +1,15 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
@@ -23,13 +22,13 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.ColorPalette
@@ -37,11 +36,17 @@ import com.example.model.ColorStyle
 import com.example.ui.theme.IvoryWhite
 import com.example.ui.theme.LumaGold
 import com.example.ui.theme.LumaGoldBright
+import com.example.ui.theme.LumaGoldSoft
 import com.example.ui.theme.SilverText
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Style swatches, a colour/tone touch pad and a strength slider. The viewfinder shows the result. */
+private enum class Axis(val label: String) { COLOR("Color"), TONE("Tone"), STRENGTH("Strength") }
+
+/**
+ * A short, see-through strip: style swatches and one slider at a time, so that the viewfinder
+ * stays visible while colours are adjusted.
+ */
 @Composable
 fun StylesPanel(
     palette: ColorPalette,
@@ -49,17 +54,21 @@ fun StylesPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var chosen by remember { mutableStateOf(Axis.COLOR) }
+    // Strength only means something for a style with a look of its own
+    val axes = if (palette.style == ColorStyle.STANDARD) listOf(Axis.COLOR, Axis.TONE) else Axis.entries.toList()
+    val axis = if (chosen in axes) chosen else Axis.COLOR
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .liquidGlassSheet(cornerRadius = 26.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.38f))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "${palette.style.label.uppercase()} · ${if (palette.style.isMood) "MOOD" else "UNDERTONE"}",
+                text = palette.style.label.uppercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = LumaGoldBright,
                 modifier = Modifier.weight(1f),
@@ -68,114 +77,77 @@ fun StylesPanel(
                 text = "RESET",
                 style = MaterialTheme.typography.labelMedium,
                 color = SilverText,
-                modifier = Modifier.clickable { onChange(ColorPalette()) }.padding(10.dp).testTag("style_reset"),
+                modifier = Modifier.clickable { onChange(ColorPalette()) }.padding(8.dp).testTag("style_reset"),
             )
             Text(
                 text = "DONE",
                 style = MaterialTheme.typography.labelMedium,
                 color = LumaGoldBright,
-                modifier = Modifier.clickable(onClick = onClose).padding(10.dp).testTag("style_close"),
+                modifier = Modifier.clickable(onClick = onClose).padding(8.dp).testTag("style_close"),
             )
         }
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(ColorStyle.entries) { style ->
                 val selected = style == palette.style
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .clickable { onChange(ColorPalette(style = style)) }
-                        .testTag("style_${style.name.lowercase()}"),
-                ) {
+                val size by animateDpAsState(if (selected) 34.dp else 28.dp, label = "swatch")
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
-                            .size(40.dp)
+                            .size(size)
                             .clip(CircleShape)
                             .background(Color(style.swatch))
-                            .border(if (selected) 2.5.dp else 0.8.dp, if (selected) LumaGoldBright else Color.White.copy(alpha = 0.3f), CircleShape),
-                    )
-                    Text(
-                        text = style.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) LumaGoldBright else IvoryWhite,
-                        modifier = Modifier.padding(top = 4.dp),
+                            .border(if (selected) 2.dp else 0.8.dp, if (selected) LumaGoldBright else Color.White.copy(alpha = 0.3f), CircleShape)
+                            .clickable { onChange(ColorPalette(style = style)) }
+                            .testTag("style_${style.name.lowercase()}"),
                     )
                 }
             }
         }
 
-        TonePad(palette, onChange)
-
-        Text(
-            text = "Color ${signed(palette.color)}    Tone ${signed(palette.tone)}",
-            style = MaterialTheme.typography.labelSmall,
-            color = SilverText,
-        )
-
-        // Strength only means something for a style with a look of its own
-        if (palette.style != ColorStyle.STANDARD) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Palette", style = MaterialTheme.typography.labelSmall, color = SilverText)
-                Slider(
-                    value = palette.strength.toFloat(),
-                    onValueChange = { onChange(palette.copy(strength = it.roundToInt())) },
-                    valueRange = 0f..100f,
-                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp).testTag("style_strength"),
-                    colors = SliderDefaults.colors(thumbColor = LumaGoldBright, activeTrackColor = LumaGold),
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
+            axes.forEach {
+                val value = when (it) {
+                    Axis.COLOR -> signed(palette.color)
+                    Axis.TONE -> signed(palette.tone)
+                    Axis.STRENGTH -> "${palette.strength}"
+                }
+                Text(
+                    text = "${it.label} $value",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (it == axis) LumaGoldBright else IvoryWhite,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (it == axis) LumaGoldSoft else Color.Transparent)
+                        .clickable { chosen = it }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                        .testTag("style_axis_${it.name.lowercase()}"),
                 )
-                Text("${palette.strength}", style = MaterialTheme.typography.labelMedium, color = LumaGoldBright)
             }
         }
+
+        Slider(
+            value = when (axis) {
+                Axis.COLOR -> palette.color
+                Axis.TONE -> palette.tone
+                Axis.STRENGTH -> palette.strength
+            }.toFloat(),
+            onValueChange = {
+                val v = it.roundToInt()
+                val eased = if (abs(v) < 4) 0 else v // easy to return to the middle
+                onChange(
+                    when (axis) {
+                        Axis.COLOR -> palette.copy(color = eased)
+                        Axis.TONE -> palette.copy(tone = eased)
+                        Axis.STRENGTH -> palette.copy(strength = v)
+                    }
+                )
+            },
+            valueRange = if (axis == Axis.STRENGTH) 0f..100f else -100f..100f,
+            modifier = Modifier.height(36.dp).testTag("style_slider"),
+            colors = SliderDefaults.colors(thumbColor = LumaGoldBright, activeTrackColor = LumaGold),
+        )
     }
 }
 
 private fun signed(value: Int) = if (value > 0) "+$value" else "$value"
-
-/** Dotted square pad: colour from left to right, tone from bottom to top. */
-@Composable
-private fun TonePad(palette: ColorPalette, onChange: (ColorPalette) -> Unit) {
-    val current by rememberUpdatedState(palette)
-    val change by rememberUpdatedState(onChange)
-    Canvas(
-        modifier = Modifier
-            .size(150.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.06f))
-            .testTag("style_pad")
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    fun move(at: Offset) {
-                        fun value(fraction: Float): Int {
-                            val v = ((fraction.coerceIn(0f, 1f) * 2f - 1f) * 100f).roundToInt()
-                            return if (abs(v) < 6) 0 else v // easy to return to the middle
-                        }
-                        change(current.copy(color = value(at.x / size.width), tone = value(1f - at.y / size.height)))
-                    }
-                    val down = awaitFirstDown()
-                    down.consume()
-                    move(down.position)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val touch = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!touch.pressed) break
-                        move(touch.position)
-                        touch.consume()
-                    }
-                }
-            },
-    ) {
-        val dots = 9
-        for (i in 0 until dots) {
-            for (j in 0 until dots) {
-                drawCircle(
-                    color = Color.White.copy(alpha = if (i == dots / 2 || j == dots / 2) 0.55f else 0.22f),
-                    radius = 1.8.dp.toPx(),
-                    center = Offset(size.width * (i + 0.5f) / dots, size.height * (j + 0.5f) / dots),
-                )
-            }
-        }
-        val at = Offset(size.width * (palette.color + 100) / 200f, size.height * (100 - palette.tone) / 200f)
-        drawCircle(Color.White, radius = 11.dp.toPx(), center = at)
-        drawCircle(Color(palette.style.swatch), radius = 8.dp.toPx(), center = at)
-    }
-}

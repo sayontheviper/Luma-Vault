@@ -119,6 +119,12 @@ class PhotoProcessor(private val context: Context) {
 
     private fun render(request: ProcessRequest): CapturedPhoto {
             var note: String? = null
+            // Further burst frames are decoded alongside the first
+            val extra = if (request.resolutionMode == ResolutionMode.MP_25 && request.burstFiles.isNotEmpty()) {
+                FutureTask { decodeBurst(request) }.also { Thread(it).start() }
+            } else {
+                null
+            }
             // 1. Decode with safe memory ceiling
             val decoded = decodeOrientedBitmap(
                 file = request.rawFile,
@@ -143,8 +149,8 @@ class PhotoProcessor(private val context: Context) {
 
             // Several frames are merged straight into the 2x size; one frame is enlarged later
             var merged = false
-            if (request.resolutionMode == ResolutionMode.MP_25 && request.burstFiles.isNotEmpty()) {
-                val result = mergeBurst(working, request)
+            if (extra != null) {
+                val result = mergeBurst(working, extra.get())
                 if (result != null) {
                     working.recycle()
                     working = result
@@ -352,10 +358,9 @@ class PhotoProcessor(private val context: Context) {
             bitmap.getPixels(dst, 0, width, 0, top, width, rows)
     }
 
-    /** The reference and the other burst frames merged at twice the megapixels, or null. */
-    private fun mergeBurst(reference: Bitmap, request: ProcessRequest): Bitmap? {
-        val others = ArrayList<Bitmap>()
-        var out: Bitmap? = null
+    /** The later burst frames, turned and cropped like the first; empty if memory ran out. */
+    private fun decodeBurst(request: ProcessRequest): List<Bitmap> {
+        val frames = ArrayList<Bitmap>()
         try {
             for (file in request.burstFiles) {
                 val decoded = decodeOrientedBitmap(
@@ -363,12 +368,20 @@ class PhotoProcessor(private val context: Context) {
                 )
                 val cropped = cropToAspectRatio(decoded, request.aspectRatio, request.viewportRatio)
                 if (cropped !== decoded) decoded.recycle()
-                if (cropped.width == reference.width && cropped.height == reference.height) {
-                    others.add(cropped)
-                } else {
-                    cropped.recycle()
-                }
+                frames.add(cropped)
             }
+        } catch (_: OutOfMemoryError) {
+            frames.forEach { it.recycle() }
+            frames.clear()
+        }
+        return frames
+    }
+
+    /** The reference and the other burst frames merged at twice the megapixels, or null. */
+    private fun mergeBurst(reference: Bitmap, extra: List<Bitmap>): Bitmap? {
+        var out: Bitmap? = null
+        try {
+            val others = extra.filter { it.width == reference.width && it.height == reference.height }
             if (others.isEmpty()) return null
             val pixels = reference.width.toLong() * reference.height
             val (width, height) = ImageEnhance.sizeFor(
@@ -384,7 +397,7 @@ class PhotoProcessor(private val context: Context) {
             out?.recycle()
             return null
         } finally {
-            others.forEach { it.recycle() }
+            extra.forEach { it.recycle() }
         }
     }
 

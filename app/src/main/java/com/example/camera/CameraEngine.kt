@@ -442,7 +442,7 @@ class CameraEngine(private val context: Context) {
         camera.cameraControl.setExposureCompensationIndex(exposureIndex)
     }
 
-    fun tapToFocus(previewView: PreviewView, x: Float, y: Float) {
+    fun tapToFocus(previewView: PreviewView, x: Float, y: Float, onFocused: () -> Unit) {
         val camera = activeCamera ?: return
         val factory = previewView.meteringPointFactory
         val point = factory.createPoint(x, y)
@@ -452,7 +452,14 @@ class CameraEngine(private val context: Context) {
         )
             .setAutoCancelDuration(4, TimeUnit.SECONDS)
             .build()
-        camera.cameraControl.startFocusAndMetering(action)
+        val focusing = camera.cameraControl.startFocusAndMetering(action)
+        focusing.addListener(
+            {
+                // Cancelled by a newer tap, or a lens that can't focus: stay quiet
+                if (runCatching { focusing.get().isFocusSuccessful }.getOrDefault(false)) onFocused()
+            },
+            ContextCompat.getMainExecutor(context),
+        )
     }
 
     suspend fun captureTempPhoto(): File = cameraMutex.withLock {

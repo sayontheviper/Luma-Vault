@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -45,9 +47,21 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    /** Asks for the screen's fastest refresh rate at its current resolution (90/120 Hz). */
+    private fun preferSmoothestRefreshRate() {
+        @Suppress("DEPRECATION")
+        val display = windowManager.defaultDisplay
+        val current = display.mode
+        val fastest = display.supportedModes
+            .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = fastest.modeId }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        preferSmoothestRefreshRate()
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -77,8 +91,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                when {
-                    !hasCameraPermission -> {
+                // Camera and gallery fade into each other
+                val screen = when {
+                    !hasCameraPermission -> 0
+                    uiState.showGallery -> 2
+                    else -> 1
+                }
+                Crossfade(targetState = screen, animationSpec = tween(240), label = "screen") { shown ->
+                when (shown) {
+                    0 -> {
                         PermissionScreen(
                             permanentlyDenied = permanentlyDenied,
                             onRequestPermission = {
@@ -93,7 +114,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    uiState.showGallery -> {
+                    2 -> {
                         GalleryScreen(
                             photos = uiState.vaultPhotos,
                             selectedPhoto = uiState.selectedGalleryPhoto,
@@ -112,6 +133,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                }
                 }
             }
         }

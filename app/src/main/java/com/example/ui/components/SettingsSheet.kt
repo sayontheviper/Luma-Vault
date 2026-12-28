@@ -297,7 +297,7 @@ fun SettingsSheet(
 
             SettingsSwitchTile(
                 title = "Burst Detail (2×)",
-                subtitle = "Merges 3 frames for finer detail. Hold still; saving takes longer",
+                subtitle = "Merges 2 frames for finer detail. Hold still while shooting",
                 checked = uiState.burstDetail,
                 testTag = "settings_burst_switch",
                 onCheckedChange = onSetBurstDetail,

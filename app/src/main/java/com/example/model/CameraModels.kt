@@ -188,7 +188,6 @@ data class CameraUiState(
     val selectedGalleryPhoto: CapturedPhoto? = null,
     val statusMessage: String? = null,
     val flashShutterPulse: Long = 0L,
-    val rollAngleDegrees: Float = 0f,
 ) {
     val activeLensesForFacing: List<HardwareLens>
         get() = if (isFrontCamera) frontLenses else rearLenses

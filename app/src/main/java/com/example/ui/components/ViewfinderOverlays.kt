@@ -68,7 +68,7 @@ fun ViewfinderOverlays(
     gridStyle: GridOverlayStyle,
     guideOrientation: Int,
     showHorizonLevel: Boolean,
-    rollAngleDegrees: Float,
+    rollAngle: () -> Float,
     focusX: Float,
     focusY: Float,
     showFocusReticle: Boolean,
@@ -123,6 +123,7 @@ fun ViewfinderOverlays(
 
         // 3. Electronic Horizon Leveler
         if (showHorizonLevel) {
+            val rollAngleDegrees = rollAngle()
             // Level is measured from whichever way up the phone is held
             val held = Math.round(rollAngleDegrees / 90f) * 90f
             val isLevel = abs(rollAngleDegrees - held) < 1.2f

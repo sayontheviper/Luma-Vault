@@ -3,6 +3,7 @@ package com.example.camera
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Pure pixel algorithms: auto tone, noise-aware sharpening and bicubic resampling. */
@@ -95,36 +96,64 @@ object ImageEnhance {
         dst: IntArray, dstW: Int, dstH: Int, top: Int, rows: Int,
     ) {
         val xIndex = IntArray(dstW * 4)
-        val xWeight = FloatArray(dstW * 4)
+        val xWeight = IntArray(dstW * 4)
+        val weights = FloatArray(4)
         for (x in 0 until dstW) {
             val f = ((x + 0.5f) * srcW / dstW - 0.5f).coerceIn(0f, srcW - 1f)
             val x0 = f.toInt()
-            cubicWeights(f - x0, xWeight, x * 4)
-            for (k in 0..3) xIndex[x * 4 + k] = (x0 + k - 1).coerceIn(0, srcW - 1)
+            cubicWeights(f - x0, weights, 0)
+            for (k in 0..3) {
+                xIndex[x * 4 + k] = (x0 + k - 1).coerceIn(0, srcW - 1)
+                xWeight[x * 4 + k] = (weights[k] * 256f).roundToInt()
+            }
         }
-        val yWeight = FloatArray(4)
+        // Across first, then down: each source row is widened once and reused by the rows
+        // that need it. Fixed point (8 bits per pass) keeps it quick.
+        val cache = Array(4) { IntArray(dstW * 3) }
+        val cached = intArrayOf(-1, -1, -1, -1)
+        fun widened(sy: Int): IntArray {
+            val slot = sy and 3
+            val out = cache[slot]
+            if (cached[slot] == sy) return out
+            cached[slot] = sy
+            val line = (sy - srcTop) * srcW
+            for (x in 0 until dstW) {
+                var r = 0
+                var g = 0
+                var b = 0
+                for (i in x * 4 until x * 4 + 4) {
+                    val c = src[line + xIndex[i]]
+                    val w = xWeight[i]
+                    r += w * ((c shr 16) and 255)
+                    g += w * ((c shr 8) and 255)
+                    b += w * (c and 255)
+                }
+                out[x * 3] = r
+                out[x * 3 + 1] = g
+                out[x * 3 + 2] = b
+            }
+            return out
+        }
         for (row in 0 until rows) {
             val f = ((top + row + 0.5f) * srcH / dstH - 0.5f).coerceIn(0f, srcH - 1f)
             val y0 = f.toInt()
-            cubicWeights(f - y0, yWeight, 0)
+            cubicWeights(f - y0, weights, 0)
+            val w0 = (weights[0] * 256f).roundToInt()
+            val w1 = (weights[1] * 256f).roundToInt()
+            val w2 = (weights[2] * 256f).roundToInt()
+            val w3 = (weights[3] * 256f).roundToInt()
+            val a = widened((y0 - 1).coerceIn(0, srcH - 1))
+            val b = widened(y0)
+            val c = widened((y0 + 1).coerceIn(0, srcH - 1))
+            val d = widened((y0 + 2).coerceIn(0, srcH - 1))
+            val start = row * dstW
             for (x in 0 until dstW) {
-                var r = 0f
-                var g = 0f
-                var b = 0f
-                for (j in 0..3) {
-                    val line = ((y0 + j - 1).coerceIn(0, srcH - 1) - srcTop) * srcW
-                    for (i in 0..3) {
-                        val c = src[line + xIndex[x * 4 + i]]
-                        val w = xWeight[x * 4 + i] * yWeight[j]
-                        r += w * ((c shr 16) and 255)
-                        g += w * ((c shr 8) and 255)
-                        b += w * (c and 255)
-                    }
-                }
-                dst[row * dstW + x] = (0xFF shl 24) or
-                    ((r + 0.5f).toInt().coerceIn(0, 255) shl 16) or
-                    ((g + 0.5f).toInt().coerceIn(0, 255) shl 8) or
-                    (b + 0.5f).toInt().coerceIn(0, 255)
+                val i = x * 3
+                val red = (w0 * a[i] + w1 * b[i] + w2 * c[i] + w3 * d[i] + 32768) shr 16
+                val green = (w0 * a[i + 1] + w1 * b[i + 1] + w2 * c[i + 1] + w3 * d[i + 1] + 32768) shr 16
+                val blue = (w0 * a[i + 2] + w1 * b[i + 2] + w2 * c[i + 2] + w3 * d[i + 2] + 32768) shr 16
+                dst[start + x] = (0xFF shl 24) or (red.coerceIn(0, 255) shl 16) or
+                    (green.coerceIn(0, 255) shl 8) or blue.coerceIn(0, 255)
             }
         }
     }

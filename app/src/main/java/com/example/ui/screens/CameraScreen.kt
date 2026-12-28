@@ -1,6 +1,15 @@
 package com.example.ui.screens
 
 import android.graphics.ColorMatrixColorFilter
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import com.example.ui.components.panelExit
+import com.example.ui.components.panelEnter
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedContent
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -84,6 +93,7 @@ fun CameraScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
+    val roll = viewModel.rollAngle.collectAsStateWithLifecycle()
 
     // Exposures of many seconds must not be cut short by the screen timing out
     DisposableEffect(view) {
@@ -128,9 +138,10 @@ fun CameraScreen(
         uiState.filterIntensity > 0.01f
 
     // Real-time preview effect: full lookup table on Android 13+, approximate matrix on 12
-    val lutTable = remember(uiState.selectedFilter) {
-        if (uiState.selectedFilter.id == FilterCatalog.DEFAULT_FILTER.id) null
-        else runCatching { PresetLuts.load(context, uiState.selectedFilter) }.getOrNull()
+    val lutTable by produceState<ByteArray?>(null, uiState.selectedFilter) {
+        val filter = uiState.selectedFilter
+        value = if (filter.id == FilterCatalog.DEFAULT_FILTER.id) null
+        else withContext(Dispatchers.IO) { runCatching { PresetLuts.load(context, filter) }.getOrNull() }
     }
     val previewEffect = remember(lutTable, uiState.filterIntensity, uiState.palette) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -142,8 +153,9 @@ fun CameraScreen(
                 )
             }
             val filterEffect = if (!hasActiveFilter) null else {
-                val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lutTable != null) {
-                    runCatching { PresetLuts.previewEffect(lutTable, uiState.filterIntensity) }.getOrNull()
+                val table = lutTable
+                val exact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && table != null) {
+                    runCatching { PresetLuts.previewEffect(table, uiState.filterIntensity) }.getOrNull()
                 } else {
                     null
                 }
@@ -226,7 +238,7 @@ fun CameraScreen(
             gridStyle = uiState.gridStyle,
             guideOrientation = uiState.guideOrientation,
             showHorizonLevel = uiState.showHorizonLevel,
-            rollAngleDegrees = uiState.rollAngleDegrees,
+            rollAngle = { roll.value },
             focusX = uiState.focusPointX,
             focusY = uiState.focusPointY,
             showFocusReticle = uiState.showFocusReticle,
@@ -234,7 +246,11 @@ fun CameraScreen(
         )
 
         // 3. Floating Edge-to-Edge Liquid Glass Chrome. Pro mode has a screen of its own.
-        if (uiState.proMode) {
+        AnimatedContent(
+            targetState = uiState.proMode,
+            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(160)) },
+            label = "pro",
+        ) { pro -> if (pro) {
             ProScreen(uiState = uiState, viewModel = viewModel)
         } else Column(
             modifier = Modifier
@@ -254,6 +270,8 @@ fun CameraScreen(
             OpticalTelemetryRibbon(uiState = uiState)
 
             // Transient Liquid Glass Status Toast Pill
+            var toast by remember { mutableStateOf("") }
+            uiState.statusMessage?.let { toast = it }
             AnimatedVisibility(
                 visible = uiState.statusMessage != null,
                 enter = fadeIn() + slideInVertically { -it / 2 },
@@ -266,7 +284,7 @@ fun CameraScreen(
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = uiState.statusMessage.orEmpty(),
+                        text = toast,
                         style = MaterialTheme.typography.labelMedium,
                         color = LumaGoldBright,
                     )
@@ -324,8 +342,8 @@ fun CameraScreen(
             ) {
                 this@Column.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.FRAMING,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    enter = panelEnter,
+                    exit = panelExit,
                 ) {
                     FramingPanel(
                         aspectRatio = uiState.aspectRatio,
@@ -342,8 +360,8 @@ fun CameraScreen(
 
                 this@Column.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.FILTERS,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    enter = panelEnter,
+                    exit = panelExit,
                 ) {
                     FilterDrawer(
                         selectedCategory = uiState.selectedCategory,
@@ -358,8 +376,8 @@ fun CameraScreen(
 
                 this@Column.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.PALETTE,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    enter = panelEnter,
+                    exit = panelExit,
                 ) {
                     StylesPanel(
                         palette = uiState.palette,
@@ -370,8 +388,8 @@ fun CameraScreen(
 
                 this@Column.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.SETTINGS,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    enter = panelEnter,
+                    exit = panelExit,
                 ) {
                     SettingsSheet(
                         uiState = uiState,
@@ -408,6 +426,6 @@ fun CameraScreen(
                 onOpenGallery = viewModel::openGallery,
                 modifier = Modifier.widthIn(max = 560.dp),
             )
-        }
+        } }
     }
 }

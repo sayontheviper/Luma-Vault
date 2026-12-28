@@ -10,11 +10,19 @@ import com.example.R
 
 /** The app's sounds and vibrations; each can be switched off on its own. */
 class Feedback(context: Context) {
-    enum class Cue(val sound: Int, val millis: Long, val strength: Int) {
-        SHUTTER(R.raw.shutter, 35, 200),
-        TAP(R.raw.tap, 15, 110),
-        TICK(R.raw.tick, 8, 70),
-        DONE(R.raw.done, 25, 130),
+    enum class Cue(val sound: Int, val millis: Long, val strength: Int, val volume: Float = 1f) {
+        SHUTTER(R.raw.shutter, 35, 210),
+        FOCUS(R.raw.focus, 10, 80, 0.45f),
+        CLICK(R.raw.click, 10, 90, 0.5f),
+        DIAL(R.raw.dial, 6, 60, 0.45f),
+        LENS(R.raw.lens, 18, 130, 0.6f),
+        SELECT(R.raw.select, 14, 110, 0.55f),
+        SWITCH_ON(R.raw.switch_on, 14, 120, 0.55f),
+        SWITCH_OFF(R.raw.switch_off, 10, 80, 0.5f),
+        PANEL_OPEN(R.raw.panel_open, 10, 80, 0.4f),
+        PANEL_CLOSE(R.raw.panel_close, 8, 60, 0.4f),
+        SAVED(R.raw.saved, 20, 100, 0.4f),
+        ERROR(R.raw.error, 60, 180, 0.7f),
     }
 
     var soundsOn = true
@@ -36,7 +44,7 @@ class Feedback(context: Context) {
 
     @Suppress("DEPRECATION")
     fun play(cue: Cue) {
-        if (soundsOn) sounds[cue]?.let { pool.play(it, 1f, 1f, 1, 0, 1f) }
+        if (soundsOn) sounds[cue]?.let { pool.play(it, cue.volume, cue.volume, 1, 0, 1f) }
         val v = vibrator?.takeIf { hapticsOn && it.hasVibrator() } ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             v.vibrate(VibrationEffect.createOneShot(cue.millis, cue.strength))

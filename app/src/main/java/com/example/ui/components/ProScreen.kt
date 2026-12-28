@@ -1,6 +1,9 @@
 package com.example.ui.components
 
 import android.hardware.camera2.CameraMetadata
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -239,6 +242,10 @@ private fun ArcDial(model: DialModel, onTick: () -> Unit, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelSmall
     val valueStyle = MaterialTheme.typography.titleLarge
+    // The dial glides between stops instead of jumping
+    val position by animateFloatAsState(
+        model.selected.toFloat(), spring(stiffness = Spring.StiffnessMediumLow), label = "dial",
+    )
 
     fun move(to: Int) {
         val index = to.coerceIn(0, current.labels.lastIndex)
@@ -287,7 +294,7 @@ private fun ArcDial(model: DialModel, onTick: () -> Unit, modifier: Modifier) {
         // Name about every third stop so that neighbouring words don't collide
         model.labels.forEachIndexed { i, label ->
             val offset = i - model.selected
-            val degrees = -90f + offset * spacing
+            val degrees = -90f + (i - position) * spacing
             if (degrees < -180f || degrees > 0f) return@forEachIndexed
             val on = offset == 0
             drawLine(

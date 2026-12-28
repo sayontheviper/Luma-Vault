@@ -23,6 +23,7 @@ import com.example.data.AppUpdater
 import com.example.model.UpdateAction
 import com.example.model.UpdateState
 import com.example.camera.PhotoProcessor
+import com.example.camera.ProcessingQueue
 import com.example.data.CameraPreferences
 import com.example.data.GalleryRepository
 import com.example.model.ActivePanel
@@ -45,20 +46,20 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.math.atan2
 
-private const val BURST_FRAMES = 3
+private const val BURST_FRAMES = 2
 
 class CameraViewModel(application: Application) : AndroidViewModel(application), SensorEventListener {
 
     private val appContext: Context = application.applicationContext
     private val preferences = CameraPreferences(appContext)
     private val galleryRepo = GalleryRepository(appContext)
-    private val photoProcessor = PhotoProcessor(appContext)
     val cameraEngine = CameraEngine(appContext)
     private val feedback = Feedback(appContext)
 
@@ -67,6 +68,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
     private val _uiState = MutableStateFlow(CameraUiState())
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
+
+    private val _roll = MutableStateFlow(0f)
+    /** Tilt for the level line. Kept apart from [uiState] because it changes many times a second. */
+    val rollAngle: StateFlow<Float> = _roll.asStateFlow()
 
     private val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val accelerometer: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -77,6 +82,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     private var lastPreviewView: PreviewView? = null
 
     init {
+        followQueue()
         viewModelScope.launch {
             // 1. Load saved user preferences
             val prefs = preferences.prefsFlow.first()
@@ -155,10 +161,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         if (kotlin.math.abs(remappedX) < 0.8f && kotlin.math.abs(remappedY) < 0.8f) return
         val rawAngle = Math.toDegrees(atan2(remappedX.toDouble(), remappedY.toDouble())).toFloat()
         // Averaged the short way round, since the angle jumps from 180 to -180 upside down
-        val previous = _uiState.value.rollAngleDegrees
+        val previous = _roll.value
         val turn = (rawAngle - previous + 540f) % 360f - 180f
         val smoothed = (previous + turn * 0.2f + 540f) % 360f - 180f
-        _uiState.update { it.copy(rollAngleDegrees = smoothed) }
+        _roll.value = smoothed
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -205,13 +211,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun selectLighting(lighting: LightingMode) {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.SELECT)
         _uiState.update { it.copy(lighting = lighting) }
         showStatus(if (lighting == LightingMode.OFF) "Lighting off" else "${lighting.title} · applied when you shoot")
     }
 
     fun switchCameraFacing() {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.LENS)
         _uiState.update { state ->
             val nextFront = !state.isFrontCamera
             val nextLenses = if (nextFront) state.frontLenses else state.rearLenses
@@ -233,7 +239,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun selectLens(lens: HardwareLens) {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.LENS)
         val current = _uiState.value.activeLens
         _uiState.update { it.copy(activeLens = lens, currentZoomRatio = lens.zoomRatio) }
         val needsFullRebind = current == null ||
@@ -264,7 +270,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setAspectRatio(option: AspectRatioOption) {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.SELECT)
         _uiState.update { it.copy(aspectRatio = option) }
         viewModelScope.launch { preferences.setAspectRatio(option) }
         showStatus("Ratio: ${option.label} (${option.subtitle})")
@@ -277,7 +283,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setResolutionMode(mode: ResolutionMode) {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.SELECT)
         _uiState.update { it.copy(resolutionMode = mode) }
         viewModelScope.launch { preferences.setResolutionMode(mode) }
         rebindCurrentCamera()
@@ -295,7 +301,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setFlashMode(mode: FlashModeOption) {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.SELECT)
         _uiState.update { it.copy(flashMode = mode) }
         cameraEngine.setFlashMode(mode, _uiState.value.isFrontCamera)
         val label = when (mode) {
@@ -308,7 +314,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun toggleMirrorFrontPhotos() {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.SELECT)
         val next = !_uiState.value.mirrorFrontPhotos
         _uiState.update { it.copy(mirrorFrontPhotos = next) }
         viewModelScope.launch { preferences.setMirrorFrontPhotos(next) }
@@ -322,7 +328,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setGridStyle(style: GridOverlayStyle) {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.SELECT)
         _uiState.update { it.copy(gridStyle = style) }
         viewModelScope.launch { preferences.setGridStyle(style) }
         showStatus("Guide: ${style.label} · ${style.subtitle}")
@@ -337,11 +343,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setShowHorizonLevel(enabled: Boolean) {
+        feedback.play(toggleCue(enabled))
         _uiState.update { it.copy(showHorizonLevel = enabled) }
         viewModelScope.launch { preferences.setShowHorizonLevel(enabled) }
     }
 
     fun setSaveHeic(enabled: Boolean) {
+        feedback.play(toggleCue(enabled))
         _uiState.update { it.copy(saveHeic = enabled) }
         viewModelScope.launch { preferences.setSaveHeic(enabled) }
     }
@@ -372,6 +380,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun setAddWatermark(enabled: Boolean) {
+        feedback.play(toggleCue(enabled))
         _uiState.update { it.copy(addWatermark = enabled) }
         viewModelScope.launch { preferences.setAddWatermark(enabled) }
     }
@@ -380,30 +389,32 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(enableShutterHaptics = enabled) }
         viewModelScope.launch { preferences.setEnableShutterHaptics(enabled) }
         feedback.hapticsOn = enabled
-        feedback.play(Cue.TAP)
+        feedback.play(toggleCue(enabled))
     }
 
     fun setSoundsEnabled(enabled: Boolean) {
         _uiState.update { it.copy(soundsEnabled = enabled) }
         viewModelScope.launch { preferences.setSoundsEnabled(enabled) }
         feedback.soundsOn = enabled
-        feedback.play(Cue.TAP)
+        feedback.play(toggleCue(enabled))
     }
 
     fun setBurstDetail(enabled: Boolean) {
         _uiState.update { it.copy(burstDetail = enabled) }
         viewModelScope.launch { preferences.setBurstDetail(enabled) }
-        feedback.play(Cue.TAP)
+        feedback.play(toggleCue(enabled))
     }
 
     fun setVolumeShutter(enabled: Boolean) {
         _uiState.update { it.copy(volumeShutter = enabled) }
         viewModelScope.launch { preferences.setVolumeShutter(enabled) }
-        feedback.play(Cue.TAP)
+        feedback.play(toggleCue(enabled))
     }
 
     /** One step of the Pro dial. */
-    fun dialTick() = feedback.play(Cue.TICK)
+    fun dialTick() = feedback.play(Cue.DIAL)
+
+    private fun toggleCue(on: Boolean) = if (on) Cue.SWITCH_ON else Cue.SWITCH_OFF
 
     fun setExposureCompensation(index: Int) {
         val clamped = index.coerceIn(_uiState.value.exposureRangeMin, _uiState.value.exposureRangeMax)
@@ -419,7 +430,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 showFocusReticle = true,
             )
         }
-        cameraEngine.tapToFocus(previewView, absX, absY)
+        cameraEngine.tapToFocus(previewView, absX, absY) { feedback.play(Cue.FOCUS) }
         focusHideJob?.cancel()
         focusHideJob = viewModelScope.launch {
             delay(2800)
@@ -429,14 +440,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
     /** Opens the Pro screen with the values last used there. */
     fun enterProMode() {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.PANEL_OPEN)
         cameraEngine.setProSettings(_uiState.value.pro)
         _uiState.update { it.copy(proMode = true, activePanel = ActivePanel.NONE) }
     }
 
     /** Leaving the Pro screen puts the camera back on automatic. */
     fun exitProMode() {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.PANEL_CLOSE)
         cameraEngine.setProSettings(ProSettings())
         _uiState.update { it.copy(proMode = false) }
     }
@@ -447,13 +458,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun togglePanel(panel: ActivePanel) {
-        feedback.play(Cue.TAP)
+        feedback.play(if (_uiState.value.activePanel == panel) Cue.PANEL_CLOSE else Cue.PANEL_OPEN)
         _uiState.update { state ->
             state.copy(activePanel = if (state.activePanel == panel) ActivePanel.NONE else panel)
         }
     }
 
     fun closePanels() {
+        if (_uiState.value.activePanel != ActivePanel.NONE) feedback.play(Cue.PANEL_CLOSE)
         _uiState.update { it.copy(activePanel = ActivePanel.NONE) }
     }
 
@@ -462,7 +474,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun selectFilter(filter: CameraFilter) {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.SELECT)
         _uiState.update { it.copy(selectedFilter = filter) }
     }
 
@@ -482,7 +494,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     fun onUpdateButton() {
         val current = _uiState.value.update
         if (current.busy) return
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.CLICK)
         viewModelScope.launch {
             try {
                 when (current.action) {
@@ -530,15 +542,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(update = UpdateState(message, action, busy)) }
     }
 
-    private val processingMutex = Mutex()
-    private var pendingPhotos = 0
-
     fun capturePhoto() {
         val state = _uiState.value
         if (state.isCapturing || !state.isCameraReady) return
 
         val exposure = cameraEngine.longExposureNanos()
         feedback.play(Cue.SHUTTER)
+        ProcessingQueue.begin(appContext)
         _uiState.update {
             it.copy(
                 isCapturing = true,
@@ -548,7 +558,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         }
 
         viewModelScope.launch {
-            var queued = false
+            var handedOver = false
             try {
                 val started = android.os.SystemClock.elapsedRealtime()
                 // A flash or a long exposure can't be repeated quickly, so those take one frame
@@ -562,51 +572,72 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 } else {
                     listOf(cameraEngine.captureTempPhoto())
                 }
-                val rawFile = files.first()
-                pendingPhotos++
-                queued = true
-                _uiState.update { it.copy(isCapturing = false, isProcessing = true, exposingSeconds = null) }
-
-                // One photo is edited at a time (memory); the shutter stays free meanwhile
-                val processed = processingMutex.withLock { photoProcessor.processAndSave(
-                    PhotoProcessor.ProcessRequest(
-                        rawFile = rawFile,
-                        burstFiles = files.drop(1),
-                        isFrontCamera = state.isFrontCamera,
-                        mirrorFrontPhotos = state.mirrorFrontPhotos,
-                        aspectRatio = state.aspectRatio,
-                        resolutionMode = state.resolutionMode,
-                        processingProfile = state.processingProfile,
-                        lighting = state.lighting,
-                        manualExposure = state.proMode && state.pro.manualExposure &&
-                            state.proCapabilities.manualExposure,
-                        palette = state.palette,
-                        filter = state.selectedFilter,
-                        filterIntensity = state.filterIntensity,
-                        activeLens = state.activeLens,
-                        addWatermark = state.addWatermark,
-                        watermark = state.watermark,
-                        saveHeic = state.saveHeic,
-                        viewportRatio = viewportRatio,
-                    )
-                ) }
-                pendingPhotos--
-                queued = false
-                val seconds = (android.os.SystemClock.elapsedRealtime() - started) / 1000f
-
-                _uiState.update { s ->
-                    s.copy(
-                        isProcessing = pendingPhotos > 0,
-                        lastCapturedPhoto = processed,
-                        vaultPhotos = listOf(processed) + s.vaultPhotos.filterNot { it.uri == processed.uri },
-                    )
-                }
-                feedback.play(Cue.DONE)
-                showStatus("Saved · ${processed.megapixelsLabel} · ${String.format(java.util.Locale.US, "%.1f", seconds)} s" + (processed.note?.let { " · $it" } ?: ""))
+                // From here the photo is saved even if the app is closed
+                ProcessingQueue.submit(appContext, request(state, files), started)
+                handedOver = true
+                _uiState.update { it.copy(isCapturing = false, exposingSeconds = null) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (queued) pendingPhotos--
-                _uiState.update { it.copy(isCapturing = false, isProcessing = pendingPhotos > 0, exposingSeconds = null) }
+                feedback.play(Cue.ERROR)
+                _uiState.update { it.copy(isCapturing = false, exposingSeconds = null) }
                 showStatus("Capture failed: ${e.localizedMessage ?: "error"}")
+            } finally {
+                if (!handedOver) ProcessingQueue.abandon()
+            }
+        }
+    }
+
+    private fun request(state: CameraUiState, files: List<java.io.File>) = PhotoProcessor.ProcessRequest(
+        rawFile = files.first(),
+        burstFiles = files.drop(1),
+        isFrontCamera = state.isFrontCamera,
+        mirrorFrontPhotos = state.mirrorFrontPhotos,
+        aspectRatio = state.aspectRatio,
+        resolutionMode = state.resolutionMode,
+        processingProfile = state.processingProfile,
+        lighting = state.lighting,
+        manualExposure = state.proMode && state.pro.manualExposure &&
+            state.proCapabilities.manualExposure,
+        palette = state.palette,
+        filter = state.selectedFilter,
+        filterIntensity = state.filterIntensity,
+        activeLens = state.activeLens,
+        addWatermark = state.addWatermark,
+        watermark = state.watermark,
+        saveHeic = state.saveHeic,
+        viewportRatio = viewportRatio,
+    )
+
+    /** Shows what the queue saves, including shots left over from before the app was closed. */
+    private fun followQueue() {
+        viewModelScope.launch {
+            // A shot still being captured is shown on the shutter, not as processing
+            combine(
+                ProcessingQueue.pending,
+                _uiState.map { it.isCapturing }.distinctUntilChanged(),
+            ) { count, capturing -> count > (if (capturing) 1 else 0) }.collect { saving ->
+                _uiState.update { it.copy(isProcessing = saving) }
+            }
+        }
+        viewModelScope.launch {
+            ProcessingQueue.outcomes.collect { outcome ->
+                outcome.result.onSuccess { saved ->
+                    _uiState.update { s ->
+                        s.copy(
+                            lastCapturedPhoto = saved,
+                            vaultPhotos = listOf(saved) + s.vaultPhotos.filterNot { it.uri == saved.uri },
+                        )
+                    }
+                    feedback.play(Cue.SAVED)
+                    showStatus(
+                        "Saved · ${saved.megapixelsLabel} · ${String.format(java.util.Locale.US, "%.1f", outcome.seconds)} s" +
+                            (saved.note?.let { " · $it" } ?: "")
+                    )
+                }.onFailure {
+                    feedback.play(Cue.ERROR)
+                    showStatus("Couldn't save: ${it.localizedMessage ?: "error"}")
+                }
             }
         }
     }
@@ -624,7 +655,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun openGallery() {
-        feedback.play(Cue.TAP)
+        feedback.play(Cue.CLICK)
         refreshGallery()
         _uiState.update { it.copy(showGallery = true, activePanel = ActivePanel.NONE) }
     }

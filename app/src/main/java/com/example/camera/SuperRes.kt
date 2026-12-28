@@ -24,7 +24,7 @@ object SuperRes {
     private const val GRID = 64         // spacing of motion measurements, in frame pixels
     private const val WINDOW = 40       // size of each measured patch
     private const val MARGIN = 8        // extra output rows around a strip
-    private const val ITERATIONS = 2
+    private const val ITERATIONS = 1
     private const val GAIN = 1.6f
 
     /** How far each part of the first frame moved in another one. */
@@ -45,6 +45,29 @@ object SuperRes {
 
         fun x(px: Float, py: Float) = at(dx, px, py)
         fun y(px: Float, py: Float) = at(dy, px, py)
+
+        /** The whole row [py] at once, sampled at [xs]; far cheaper than pixel by pixel. */
+        fun row(xs: FloatArray, py: Float, outX: FloatArray, outY: FloatArray, offset: Int) {
+            val gy = ((py - GRID / 2f) / GRID).coerceIn(0f, rows - 1f)
+            val y0 = gy.toInt()
+            val y1 = minOf(y0 + 1, rows - 1)
+            val fy = gy - y0
+            val lineX = FloatArray(cols + 1) { c ->
+                val i = minOf(c, cols - 1)
+                dx[y0 * cols + i] * (1 - fy) + dx[y1 * cols + i] * fy
+            }
+            val lineY = FloatArray(cols + 1) { c ->
+                val i = minOf(c, cols - 1)
+                dy[y0 * cols + i] * (1 - fy) + dy[y1 * cols + i] * fy
+            }
+            for (n in xs.indices) {
+                val gx = ((xs[n] - GRID / 2f) / GRID).coerceIn(0f, cols - 1f)
+                val x0 = gx.toInt()
+                val fx = gx - x0
+                outX[offset + n] = lineX[x0] + (lineX[x0 + 1] - lineX[x0]) * fx
+                outY[offset + n] = lineY[x0] + (lineY[x0 + 1] - lineY[x0]) * fx
+            }
+        }
     }
 
     private class Plane(val width: Int, val height: Int, val data: FloatArray) {
@@ -387,31 +410,35 @@ object SuperRes {
                     val backX: FloatArray, val backY: FloatArray,
                     val ontoX: FloatArray, val ontoY: FloatArray, val trust: FloatArray,
                 )
+                // Positions of output pixels in reference coordinates
+                val px = FloatArray(dstW) { (it + 0.5f) / scaleX - 0.5f }
+                val lowXs = FloatArray(srcW) { it.toFloat() }
                 val maps = (listOf<View?>(null) + views).map { view ->
                     val backX = FloatArray(lowSize)
                     val backY = FloatArray(lowSize)
+                    if (view != null) {
+                        for (row in 0 until refEnd - refTop) {
+                            view.motion.row(lowXs, (row + refTop).toFloat(), backX, backY, row * srcW)
+                        }
+                    }
                     for (i in 0 until lowSize) {
-                        val x = (i % srcW).toFloat()
-                        val y = (i / srcW + refTop).toFloat()
-                        val ux = if (view == null) x else x - view.motion.x(x, y)
-                        val uy = if (view == null) y else y - view.motion.y(x, y)
+                        val ux = (i % srcW) - backX[i]
+                        val uy = (i / srcW + refTop) - backY[i]
                         backX[i] = (ux + 0.5f) * scaleX - 0.5f
                         backY[i] = (uy + 0.5f) * scaleY - 0.5f - from
                     }
                     val ontoX = FloatArray(highSize)
                     val ontoY = FloatArray(highSize)
                     val trust = FloatArray(highSize)
-                    for (i in 0 until highSize) {
-                        val x = (i % dstW + 0.5f) / scaleX - 0.5f
-                        val y = (from + i / dstW + 0.5f) / scaleY - 0.5f
-                        if (view == null) {
-                            ontoX[i] = x
-                            ontoY[i] = y - refTop
-                            trust[i] = 1f
-                        } else {
-                            ontoX[i] = x + view.motion.x(x, y)
-                            ontoY[i] = y + view.motion.y(x, y) - refTop
-                            trust[i] = view.trust.sample(x, y - refTop)
+                    for (row in 0 until height) {
+                        val y = (from + row + 0.5f) / scaleY - 0.5f
+                        val start = row * dstW
+                        if (view != null) view.motion.row(px, y, ontoX, ontoY, start)
+                        for (x in 0 until dstW) {
+                            val i = start + x
+                            ontoX[i] += px[x]
+                            ontoY[i] += y - refTop
+                            trust[i] = view?.trust?.sample(px[x], y - refTop) ?: 1f
                         }
                     }
                     Map(view, backX, backY, ontoX, ontoY, trust)

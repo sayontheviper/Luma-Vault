@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,12 +120,13 @@ fun BottomControlDock(
                     lenses.forEach { lens ->
                         val isSelected = uiState.activeLens?.displayLabel == lens.displayLabel &&
                             uiState.activeLens.isFrontFacing == lens.isFrontFacing
+                        val fill by animateColorAsState(if (isSelected) LumaGoldSoft else Color.Transparent, label = "lens")
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(if (isSelected) LumaGoldSoft else Color.Transparent)
+                                .background(fill)
                                 .border(
                                     width = if (isSelected) 1.dp else 0.dp,
                                     color = if (isSelected) LumaGoldBright else Color.Transparent,
@@ -174,12 +177,13 @@ fun BottomControlDock(
         ) {
             LightingMode.entries.forEach { mode ->
                 val isSelected = mode == uiState.lighting
+                val fill by animateColorAsState(if (isSelected) LumaGoldSoft else Color.Transparent, label = "mode")
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .heightIn(min = 38.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (isSelected) LumaGoldSoft else Color.Transparent)
+                        .background(fill)
                         .clickable(
                             role = Role.Tab,
                             onClick = { onSelectLighting(mode) },
