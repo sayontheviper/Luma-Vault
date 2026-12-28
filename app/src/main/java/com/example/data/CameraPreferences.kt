@@ -35,6 +35,8 @@ data class StoredCameraPrefs(
     val watermark: WatermarkConfig = WatermarkConfig(),
     val saveHeic: Boolean = false,
     val enableShutterHaptics: Boolean = true,
+    val soundsEnabled: Boolean = true,
+    val volumeShutter: Boolean = true,
 )
 
 class CameraPreferences(private val context: Context) {
@@ -59,6 +61,8 @@ class CameraPreferences(private val context: Context) {
         val WM_LOGO = booleanPreferencesKey("watermark_logo")
         val HEIC = booleanPreferencesKey("save_heic")
         val HAPTICS = booleanPreferencesKey("enable_shutter_haptics")
+        val SOUNDS = booleanPreferencesKey("enable_sounds")
+        val VOLUME_SHUTTER = booleanPreferencesKey("volume_shutter")
     }
 
     val prefsFlow: Flow<StoredCameraPrefs> = context.lumaDataStore.data.map { prefs ->
@@ -102,6 +106,8 @@ class CameraPreferences(private val context: Context) {
             ),
             saveHeic = prefs[Keys.HEIC] ?: false,
             enableShutterHaptics = prefs[Keys.HAPTICS] ?: true,
+            soundsEnabled = prefs[Keys.SOUNDS] ?: true,
+            volumeShutter = prefs[Keys.VOLUME_SHUTTER] ?: true,
         )
     }
 
@@ -158,6 +164,14 @@ class CameraPreferences(private val context: Context) {
             it[Keys.WM_IMAGE] = config.imageStamp.toString()
             it[Keys.WM_LOGO] = config.showLogo
         }
+    }
+
+    suspend fun setSoundsEnabled(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.SOUNDS] = enabled }
+    }
+
+    suspend fun setVolumeShutter(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.VOLUME_SHUTTER] = enabled }
     }
 
     suspend fun setEnableShutterHaptics(enabled: Boolean) {

@@ -55,6 +55,10 @@ import kotlin.coroutines.resumeWithException
  */
 class CameraEngine(private val context: Context) {
 
+    private companion object {
+        const val PREVIEW_MAX_EXPOSURE_NANOS = 66_666_666L // 1/15 s
+    }
+
     private var cameraProvider: ProcessCameraProvider? = null
     private var activeCamera: Camera? = null
     private var previewUseCase: Preview? = null
@@ -80,6 +84,8 @@ class CameraEngine(private val context: Context) {
     // What automatic exposure last chose, to start manual control from
     @Volatile private var meteredIso: Int? = null
     @Volatile private var meteredShutter: Long? = null
+    // While a long exposure is being taken the manual settings must not change under it
+    private var takingLongExposure = false
 
     private val cameraManager: CameraManager?
         get() = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
@@ -348,12 +354,25 @@ class CameraEngine(private val context: Context) {
 
     fun setProSettings(settings: ProSettings) {
         proSettings = settings
-        applyProSettings()
+        if (!takingLongExposure) applyProSettings()
     }
 
-    /** Applies to the viewfinder and the photo alike. Unsupported or automatic values are left out. */
+    /** Shutter time of the next photo when it is too slow for the viewfinder, otherwise null. */
+    fun longExposureNanos(): Long? {
+        val range = proCapabilities.shutterNanos ?: return null
+        if (!proSettings.manualExposure || !proCapabilities.manualExposure) return null
+        return (proSettings.shutterNanos ?: meteredShutter)
+            ?.coerceIn(range.first, range.last)
+            ?.takeIf { it > PREVIEW_MAX_EXPOSURE_NANOS }
+    }
+
+    /**
+     * Unsupported or automatic values are left out. The viewfinder cannot run slower than
+     * [PREVIEW_MAX_EXPOSURE_NANOS] without stalling, so unless [fullExposure] is set a slow
+     * shutter is shortened and ISO raised to keep about the same brightness.
+     */
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun applyProSettings() {
+    private fun applyProSettings(fullExposure: Boolean = false) {
         val camera = activeCamera ?: return
         val caps = proCapabilities
         val settings = proSettings
@@ -365,8 +384,12 @@ class CameraEngine(private val context: Context) {
             val time = (settings.shutterNanos ?: meteredShutter ?: 16_666_666L)
                 .coerceIn(timeRange.first, timeRange.last)
             options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_OFF)
-            options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, iso)
-            options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, time)
+            val shownTime = if (fullExposure) time
+            else time.coerceAtMost(maxOf(PREVIEW_MAX_EXPOSURE_NANOS, timeRange.first))
+            val shownIso = (iso * (time.toDouble() / shownTime))
+                .coerceAtMost(isoRange.last.toDouble()).toInt()
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY, shownIso)
+            options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME, shownTime)
         }
         val focus = settings.focusDiopters
         if (focus != null && caps.minFocusDiopters > 0f) {
@@ -401,7 +424,19 @@ class CameraEngine(private val context: Context) {
         camera.cameraControl.startFocusAndMetering(action)
     }
 
-    suspend fun captureTempPhoto(): File = cameraMutex.withLock { captureWithCameraX() }
+    suspend fun captureTempPhoto(): File = cameraMutex.withLock {
+        val exposure = longExposureNanos() ?: return@withLock captureWithCameraX()
+        takingLongExposure = true
+        try {
+            applyProSettings(fullExposure = true)
+            // Frames already queued can each take as long as the photo itself
+            withTimeoutOrNull(exposure / 1_000_000L * 8 + 15_000L) { captureWithCameraX() }
+                ?: throw IllegalStateException("The camera didn't finish the long exposure")
+        } finally {
+            takingLongExposure = false
+            applyProSettings()
+        }
+    }
 
     private suspend fun captureWithCameraX(): File {
         val capture = imageCaptureUseCase

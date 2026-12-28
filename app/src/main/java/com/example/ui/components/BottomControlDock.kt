@@ -71,7 +71,7 @@ fun BottomControlDock(
     onSelectLighting: (LightingMode) -> Unit,
     onToggleFilters: () -> Unit,
     onToggleStyles: () -> Unit,
-    onTogglePro: () -> Unit,
+    onOpenPro: () -> Unit,
     onCapture: () -> Unit,
     onSwitchCamera: () -> Unit,
     onOpenGallery: () -> Unit,
@@ -204,8 +204,8 @@ fun BottomControlDock(
                     .minimumInteractiveComponentSize()
                     .heightIn(min = 38.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (uiState.proMode) LumaGoldSoft else Color.Transparent)
-                    .clickable(role = Role.Tab, onClick = onTogglePro)
+                    .background(Color.Transparent)
+                    .clickable(role = Role.Button, onClick = onOpenPro)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
                     .testTag("mode_pro"),
                 contentAlignment = Alignment.Center,
@@ -213,9 +213,9 @@ fun BottomControlDock(
                 Text(
                     text = "PRO",
                     style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (uiState.proMode) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = FontWeight.Medium,
                     ),
-                    color = if (uiState.proMode) LumaGoldBright else SilverText,
+                    color = SilverText,
                 )
             }
         }

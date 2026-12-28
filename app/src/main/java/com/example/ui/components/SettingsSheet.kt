@@ -77,6 +77,8 @@ fun SettingsSheet(
     onPickWatermarkImage: (android.net.Uri) -> Unit,
     onSetHeic: (Boolean) -> Unit,
     onSetHaptics: (Boolean) -> Unit,
+    onSetSounds: (Boolean) -> Unit,
+    onSetVolumeShutter: (Boolean) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -284,11 +286,26 @@ fun SettingsSheet(
                 )
             }
             SettingsSwitchTile(
-                title = "Shutter Haptics",
-                subtitle = "Tactile click feedback on photo capture",
+                title = "Haptic Feedback",
+                subtitle = "Vibrates on the shutter, buttons and Pro dial",
                 checked = uiState.enableShutterHaptics,
                 testTag = "settings_haptics_switch",
                 onCheckedChange = onSetHaptics,
+            )
+
+            SettingsSwitchTile(
+                title = "App Sounds",
+                subtitle = "Shutter, button, dial and saved sounds",
+                checked = uiState.soundsEnabled,
+                testTag = "settings_sounds_switch",
+                onCheckedChange = onSetSounds,
+            )
+            SettingsSwitchTile(
+                title = "Volume Button Shutter",
+                subtitle = "Either volume button takes a photo",
+                checked = uiState.volumeShutter,
+                testTag = "settings_volume_shutter_switch",
+                onCheckedChange = onSetVolumeShutter,
             )
 
             // Real Hardware Optics Diagnostics

@@ -6,7 +6,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
-import android.view.WindowManager
+import android.view.KeyEvent
+import androidx.activity.viewModels
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -30,6 +31,20 @@ import com.example.ui.theme.LumaVaultTheme
 import com.example.viewmodel.CameraViewModel
 
 class MainActivity : ComponentActivity() {
+    private val cameraViewModel: CameraViewModel by viewModels()
+
+    /** The volume buttons take a photo while the viewfinder is showing. */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val state = cameraViewModel.uiState.value
+        val isVolume = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+        if (!isVolume || !state.volumeShutter || !state.isCameraReady || state.showGallery) {
+            return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) cameraViewModel.capturePhoto()
+        return true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

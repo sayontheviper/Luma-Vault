@@ -121,7 +121,6 @@ enum class ActivePanel {
     FRAMING,
     FILTERS,
     PALETTE,
-    PRO,
     SETTINGS,
 }
 
@@ -147,6 +146,10 @@ data class CameraUiState(
     val watermark: WatermarkConfig = WatermarkConfig(),
     val saveHeic: Boolean = false,
     val enableShutterHaptics: Boolean = true,
+    val soundsEnabled: Boolean = true,
+    val volumeShutter: Boolean = true,
+    /** Length of the long exposure in progress, if any. */
+    val exposingSeconds: Float? = null,
     val exposureCompensationIndex: Int = 0,
     val exposureRangeMin: Int = -6,
     val exposureRangeMax: Int = 6,

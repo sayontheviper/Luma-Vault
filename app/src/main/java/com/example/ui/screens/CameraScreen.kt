@@ -3,7 +3,6 @@ package com.example.ui.screens
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect as AndroidRenderEffect
 import android.os.Build
-import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
@@ -42,8 +41,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +64,7 @@ import com.example.ui.components.BottomControlDock
 import com.example.ui.components.FilterDrawer
 import com.example.ui.components.FramingPanel
 import com.example.ui.components.OpticalTelemetryRibbon
-import com.example.ui.components.ProPanel
+import com.example.ui.components.ProScreen
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.StylesPanel
 import com.example.ui.components.TopControlBar
@@ -86,7 +85,11 @@ fun CameraScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
 
-    var viewportRatio by remember { mutableFloatStateOf(9f / 16f) }
+    // Exposures of many seconds must not be cut short by the screen timing out
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
     val previewView = remember {
         PreviewView(context).apply {
             // COMPATIBLE mode uses TextureView so live Android 12+ RenderEffect ColorMatrix filters
@@ -115,9 +118,11 @@ fun CameraScreen(
     }
 
     // Intercept system back when an overlay panel is open
-    BackHandler(enabled = uiState.activePanel != ActivePanel.NONE) {
-        viewModel.closePanels()
+    BackHandler(enabled = uiState.activePanel != ActivePanel.NONE || uiState.proMode) {
+        if (uiState.proMode) viewModel.exitProMode() else viewModel.closePanels()
     }
+    // Gesture handlers outlive recompositions, so they read the state through this
+    val latest by rememberUpdatedState(uiState)
 
     val hasActiveFilter = uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id &&
         uiState.filterIntensity > 0.01f
@@ -175,19 +180,19 @@ fun CameraScreen(
                     .fillMaxSize()
                     .onSizeChanged { size ->
                         if (size.height > 0) {
-                            viewportRatio = size.width.toFloat() / size.height.toFloat()
+                            viewModel.viewportRatio = size.width.toFloat() / size.height.toFloat()
                         }
                     }
                     .pointerInput(uiState.isCameraReady) {
                         detectTransformGestures { _, _, zoom, _ ->
                             if (zoom != 1f) {
-                                viewModel.setZoomRatio(uiState.currentZoomRatio * zoom)
+                                viewModel.setZoomRatio(latest.currentZoomRatio * zoom)
                             }
                         }
                     }
                     .pointerInput(Unit) {
                         detectTapGestures { offset ->
-                            if (uiState.activePanel != ActivePanel.NONE) {
+                            if (latest.activePanel != ActivePanel.NONE) {
                                 viewModel.closePanels()
                             } else if (size.width > 0 && size.height > 0) {
                                 viewModel.onTapToFocus(
@@ -228,8 +233,10 @@ fun CameraScreen(
             shutterPulseAlpha = shutterPulse.value,
         )
 
-        // 3. Floating Edge-to-Edge Liquid Glass Chrome
-        Column(
+        // 3. Floating Edge-to-Edge Liquid Glass Chrome. Pro mode has a screen of its own.
+        if (uiState.proMode) {
+            ProScreen(uiState = uiState, viewModel = viewModel)
+        } else Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing),
@@ -362,23 +369,6 @@ fun CameraScreen(
                 }
 
                 this@Column.AnimatedVisibility(
-                    visible = uiState.activePanel == ActivePanel.PRO,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
-                ) {
-                    ProPanel(
-                        settings = uiState.pro,
-                        capabilities = uiState.proCapabilities,
-                        exposureIndex = uiState.exposureCompensationIndex,
-                        exposureRange = uiState.exposureRangeMin..uiState.exposureRangeMax,
-                        onChange = viewModel::setProSettings,
-                        onExposureIndex = viewModel::setExposureCompensation,
-                        onClose = viewModel::closePanels,
-                        onExit = viewModel::exitProMode,
-                    )
-                }
-
-                this@Column.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.SETTINGS,
                     enter = fadeIn() + slideInVertically { it / 2 },
                     exit = fadeOut() + slideOutVertically { it / 2 },
@@ -394,6 +384,8 @@ fun CameraScreen(
                         onPickWatermarkImage = viewModel::importWatermarkImage,
                         onSetHeic = viewModel::setSaveHeic,
                         onSetHaptics = viewModel::setEnableShutterHaptics,
+                        onSetSounds = viewModel::setSoundsEnabled,
+                        onSetVolumeShutter = viewModel::setVolumeShutter,
                         onClose = viewModel::closePanels,
                     )
                 }
@@ -408,13 +400,8 @@ fun CameraScreen(
                 onSelectLighting = viewModel::selectLighting,
                 onToggleFilters = { viewModel.togglePanel(ActivePanel.FILTERS) },
                 onToggleStyles = { viewModel.togglePanel(ActivePanel.PALETTE) },
-                onTogglePro = viewModel::toggleProMode,
-                onCapture = {
-                    if (uiState.enableShutterHaptics) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                    }
-                    viewModel.capturePhoto(viewportRatio)
-                },
+                onOpenPro = viewModel::enterProMode,
+                onCapture = viewModel::capturePhoto,
                 onSwitchCamera = viewModel::switchCameraFacing,
                 onOpenGallery = viewModel::openGallery,
                 modifier = Modifier.widthIn(max = 560.dp),
