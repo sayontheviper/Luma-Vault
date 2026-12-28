@@ -79,6 +79,7 @@ fun SettingsSheet(
     onSetHaptics: (Boolean) -> Unit,
     onSetSounds: (Boolean) -> Unit,
     onSetVolumeShutter: (Boolean) -> Unit,
+    onUpdate: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -307,6 +308,22 @@ fun SettingsSheet(
                 testTag = "settings_volume_shutter_switch",
                 onCheckedChange = onSetVolumeShutter,
             )
+
+            Text(
+                text = "APP UPDATE · VERSION ${com.example.BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.labelSmall,
+                color = LumaGoldBright,
+            )
+            if (uiState.update.message.isNotEmpty()) {
+                Text(uiState.update.message, style = MaterialTheme.typography.bodySmall, color = SilverText)
+            }
+            OutlinedButton(
+                onClick = onUpdate,
+                enabled = !uiState.update.busy,
+                modifier = Modifier.fillMaxWidth().testTag("check_for_updates"),
+            ) {
+                Text(uiState.update.action.label, color = LumaGoldBright)
+            }
 
             // Real Hardware Optics Diagnostics
             Text(

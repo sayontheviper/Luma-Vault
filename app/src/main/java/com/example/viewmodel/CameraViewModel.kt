@@ -18,6 +18,10 @@ import com.example.camera.CameraEngine
 import com.example.camera.Feedback
 import com.example.camera.Feedback.Cue
 import com.example.camera.HardwareLensDetector
+import com.example.data.AppRelease
+import com.example.data.AppUpdater
+import com.example.model.UpdateAction
+import com.example.model.UpdateState
 import com.example.camera.PhotoProcessor
 import com.example.data.CameraPreferences
 import com.example.data.GalleryRepository
@@ -455,6 +459,61 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     fun setPalette(palette: ColorPalette) {
         _uiState.update { it.copy(palette = palette) }
         viewModelScope.launch { preferences.setPalette(palette) }
+    }
+
+    private val updater = AppUpdater(appContext)
+    private var release: AppRelease? = null
+
+    /** The one update button: checks, then downloads, then installs. */
+    fun onUpdateButton() {
+        val current = _uiState.value.update
+        if (current.busy) return
+        feedback.play(Cue.TAP)
+        viewModelScope.launch {
+            try {
+                when (current.action) {
+                    UpdateAction.CHECK -> {
+                        setUpdate("Checking…", busy = true)
+                        release = updater.check()
+                        val found = release
+                        if (found == null) {
+                            setUpdate("You have the latest version")
+                        } else {
+                            val mb = found.sizeBytes / 1_000_000
+                            setUpdate("Build ${found.build} is available · $mb MB", UpdateAction.DOWNLOAD)
+                        }
+                    }
+                    UpdateAction.DOWNLOAD -> {
+                        val found = release ?: return@launch setUpdate("Check again")
+                        setUpdate("Downloading…", UpdateAction.DOWNLOAD, busy = true)
+                        updater.download(found) { percent ->
+                            setUpdate("Downloading… $percent%", UpdateAction.DOWNLOAD, busy = true)
+                        }
+                        if (updater.signedLikeThisApp()) {
+                            setUpdate("Downloaded", UpdateAction.INSTALL)
+                            install()
+                        } else {
+                            setUpdate("This build is signed with a different key. Uninstall the app, then install it from GitHub.")
+                        }
+                    }
+                    UpdateAction.INSTALL -> install()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                setUpdate("Couldn't update: ${e.localizedMessage ?: "no connection"}", current.action)
+            }
+        }
+    }
+
+    private fun install() {
+        if (!updater.install()) {
+            setUpdate("Allow installs for Luma Vault, come back and tap Install", UpdateAction.INSTALL)
+        }
+    }
+
+    private fun setUpdate(message: String, action: UpdateAction = UpdateAction.CHECK, busy: Boolean = false) {
+        _uiState.update { it.copy(update = UpdateState(message, action, busy)) }
     }
 
     private val processingMutex = Mutex()

@@ -1,12 +1,16 @@
 # Luma-Vault
-LumaVault is an Android camera app offering a Pro screen with a half-circle manual-control dial, volume-button shutter, optional sounds and haptics, a 2× enlarged high-resolution option, a wide variety of colour and film filters, colour styles, and natural, studio and contour light modes.
+LumaVault is an Android camera app offering a Pro screen with a half-circle manual-control dial, volume-button shutter, in-app updates, optional sounds and haptics, a 2× enlarged high-resolution option, a wide variety of colour and film filters, colour styles, and natural, studio and contour light modes.
 
 
 ## Download
 
 **[Download the Android APK](https://github.com/sayontheviper/Luma-Vault/releases/latest/download/luma-vault.apk)** (Android 7.0 or newer)
 
-Open the file on your phone and allow installs from your browser if Android asks. This is a test (debug) build: uninstall any older version before installing a newer one.
+Open the file on your phone and allow installs from your browser if Android asks. This is a test (debug) build.
+
+## Updates
+
+In the app, open Settings and tap **Check for updates**. Updates install over the existing app only when the repository secret `SIGNING_KEYSTORE` holds the signing key (base64 of the keystore file). Coming from a build made without it, uninstall once and install the latest APK.
 
 ## Run locally
 

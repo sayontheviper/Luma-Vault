@@ -124,6 +124,19 @@ enum class ActivePanel {
     SETTINGS,
 }
 
+/** What "Check for updates" is showing. */
+data class UpdateState(
+    val message: String = "",
+    val action: UpdateAction = UpdateAction.CHECK,
+    val busy: Boolean = false,
+)
+
+enum class UpdateAction(val label: String) {
+    CHECK("Check for updates"),
+    DOWNLOAD("Download update"),
+    INSTALL("Install update"),
+}
+
 data class CameraUiState(
     val isCameraReady: Boolean = false,
     val isCapturing: Boolean = false,
@@ -150,6 +163,7 @@ data class CameraUiState(
     val volumeShutter: Boolean = true,
     /** Length of the long exposure in progress, if any. */
     val exposingSeconds: Float? = null,
+    val update: UpdateState = UpdateState(),
     val exposureCompensationIndex: Int = 0,
     val exposureRangeMin: Int = -6,
     val exposureRangeMax: Int = 6,

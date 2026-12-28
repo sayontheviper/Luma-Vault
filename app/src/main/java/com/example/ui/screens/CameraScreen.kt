@@ -386,6 +386,7 @@ fun CameraScreen(
                         onSetHaptics = viewModel::setEnableShutterHaptics,
                         onSetSounds = viewModel::setSoundsEnabled,
                         onSetVolumeShutter = viewModel::setVolumeShutter,
+                        onUpdate = viewModel::onUpdateButton,
                         onClose = viewModel::closePanels,
                     )
                 }
