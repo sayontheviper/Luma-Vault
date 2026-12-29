@@ -1,5 +1,6 @@
 package com.example.model
 
+import kotlin.math.roundToInt
 import android.net.Uri
 import android.util.Size
 
@@ -194,6 +195,23 @@ data class CameraUiState(
     val statusMessage: String? = null,
     val flashShutterPulse: Long = 0L,
 ) {
+    /** How far the picture is zoomed past the chosen lens, by cropping. */
+    val digitalZoom: Float
+        get() = activeLens?.let { currentZoomRatio / it.zoomRatio } ?: 1f
+
+    /** The 35mm-equivalent focal length of what the viewfinder shows now. */
+    val focalEquivalent: Int
+        get() = activeLens?.let { (it.equiv35mm * digitalZoom).roundToInt() } ?: 0
+
+    /** The zoom ratios that tapping the main lens goes through: the lens itself, 28mm and 35mm. */
+    fun mainLensStops(lens: HardwareLens): List<Float> {
+        if (lens.isFrontFacing || lens.zoomRatio !in 0.9f..1.1f) return listOf(lens.zoomRatio)
+        return listOf(lens.zoomRatio) + listOf(28, 35)
+            .filter { it > lens.equiv35mm * 1.03f }
+            .map { lens.zoomRatio * it / lens.equiv35mm }
+            .filter { it <= maxZoomRatio }
+    }
+
     val activeLensesForFacing: List<HardwareLens>
         get() = if (isFrontCamera) frontLenses else rearLenses
 

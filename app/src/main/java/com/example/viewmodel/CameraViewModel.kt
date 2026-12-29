@@ -58,6 +58,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.atan2
 
 private const val BURST_FRAMES = 2
+/** Between 28mm and 35mm on a usual main lens. */
+private const val MERGE_FROM_ZOOM = 1.3f
 
 class CameraViewModel(application: Application) : AndroidViewModel(application), SensorEventListener {
 
@@ -207,6 +209,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         proCapabilities = telemetry.pro,
                     )
                 }
+                // Binding starts at the lens's own zoom; bring back 28mm, 35mm or a pinched zoom
+                cameraEngine.setZoomRatio(_uiState.value.currentZoomRatio)
                 if (telemetry.physicalLensRefused) {
                     showStatus("This phone won't open that lens to apps · using zoom")
                 }
@@ -246,7 +250,17 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
     fun selectLens(lens: HardwareLens) {
         feedback.play(Cue.LENS)
-        val current = _uiState.value.activeLens
+        val state = _uiState.value
+        val current = state.activeLens
+        // Tapping the main lens again steps through 28mm and 35mm
+        if (current != null && current.displayLabel == lens.displayLabel && current.isFrontFacing == lens.isFrontFacing) {
+            val stops = state.mainLensStops(current)
+            val next = stops.firstOrNull { it > state.currentZoomRatio + 0.02f } ?: stops.first()
+            setZoomRatio(next)
+            val now = _uiState.value
+            showStatus(String.format(java.util.Locale.US, "%dmm · %.1f×", now.focalEquivalent, now.currentZoomRatio))
+            return
+        }
         _uiState.update { it.copy(activeLens = lens, currentZoomRatio = lens.zoomRatio) }
         val needsFullRebind = current == null ||
             current.id != lens.id ||
@@ -704,7 +718,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 // A flash or a long exposure can't be repeated quickly, so those take one frame
                 val flashMayFire = !state.isFrontCamera &&
                     (state.flashMode == FlashModeOption.ON || state.flashMode == FlashModeOption.AUTO)
-                val burst = state.resolutionMode == ResolutionMode.MP_25 && state.burstDetail &&
+                val extraDetail = state.resolutionMode == ResolutionMode.MP_25 && state.burstDetail
+                // A cropped picture (35mm and beyond) is cleaned up from two frames
+                val burst = (extraDetail || state.digitalZoom >= MERGE_FROM_ZOOM) &&
                     !flashMayFire && exposure == null
                 if (burst) showStatus("Hold still…")
                 val files = if (burst) {
@@ -731,6 +747,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     private fun request(state: CameraUiState, files: List<java.io.File>) = PhotoProcessor.ProcessRequest(
         rawFile = files.first(),
         burstFiles = files.drop(1),
+        mergeToDouble = state.resolutionMode == ResolutionMode.MP_25 && state.burstDetail,
+        digitalZoom = state.digitalZoom,
         isFrontCamera = state.isFrontCamera,
         mirrorFrontPhotos = state.mirrorFrontPhotos,
         aspectRatio = state.aspectRatio,
@@ -742,7 +760,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         palette = state.palette,
         filter = state.selectedFilter,
         filterIntensity = state.filterIntensity,
-        activeLens = state.activeLens,
+        // The watermark and photo details should name the focal length actually framed
+        activeLens = state.activeLens?.copy(equiv35mm = state.focalEquivalent),
         addWatermark = state.addWatermark,
         watermark = state.watermark,
         saveHeic = state.saveHeic,

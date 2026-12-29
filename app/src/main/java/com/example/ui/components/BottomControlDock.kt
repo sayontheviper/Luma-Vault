@@ -147,13 +147,25 @@ fun BottomControlDock(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = lens.displayLabel,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (isSelected) LumaGoldBright else IvoryWhite,
-                            )
+                            // The chosen lens reads out the focal length being framed
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = if (isSelected) "${uiState.focalEquivalent}mm" else lens.displayLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    color = if (isSelected) LumaGoldBright else IvoryWhite,
+                                    maxLines = 1,
+                                )
+                                if (isSelected) {
+                                    Text(
+                                        text = String.format(java.util.Locale.US, "%.1f×", uiState.currentZoomRatio),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = IvoryWhite.copy(alpha = 0.75f),
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

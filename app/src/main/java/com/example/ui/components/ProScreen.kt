@@ -182,7 +182,8 @@ fun ProScreen(uiState: CameraUiState, viewModel: CameraViewModel, modifier: Modi
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
             uiState.activeLensesForFacing.forEach { lens ->
-                Pill(lens.displayLabel, uiState.activeLens?.displayLabel == lens.displayLabel) {
+                val chosenLens = uiState.activeLens?.displayLabel == lens.displayLabel
+                Pill(if (chosenLens) "${uiState.focalEquivalent}mm" else lens.displayLabel, chosenLens) {
                     viewModel.selectLens(lens)
                 }
             }
