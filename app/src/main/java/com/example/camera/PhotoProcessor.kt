@@ -108,6 +108,25 @@ class PhotoProcessor(private val context: Context) {
         }
     }
 
+    /**
+     * A small, blurred first look at the shot, to show while the real photo is worked on.
+     * Null if it can't be made; the photo itself is not affected.
+     */
+    fun preview(request: ProcessRequest): Bitmap? = try {
+        val decoded = decodeOrientedBitmap(
+            request.rawFile, request.isFrontCamera && request.mirrorFrontPhotos, 120_000L,
+        )
+        val cropped = cropToAspectRatio(decoded, request.aspectRatio, request.viewportRatio)
+        // Shrinking far down and back up again softens everything evenly
+        val tiny = Bitmap.createScaledBitmap(cropped, max(1, cropped.width / 12), max(1, cropped.height / 12), true)
+        Bitmap.createScaledBitmap(tiny, cropped.width, cropped.height, true)
+    } catch (e: Exception) {
+        Log.w("PhotoProcessor", "No preview", e)
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    }
+
     private fun saveOriginal(request: ProcessRequest, width: Int, height: Int): CapturedPhoto {
         val name = "LV_${SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())}.jpg"
         // EXIF orientation from the camera is left as is; no pixels are touched.

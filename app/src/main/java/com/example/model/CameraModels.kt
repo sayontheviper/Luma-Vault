@@ -1,5 +1,6 @@
 package com.example.model
 
+import com.example.camera.ProcessingQueue
 import kotlin.math.roundToInt
 import android.net.Uri
 import android.util.Size
@@ -142,7 +143,10 @@ enum class UpdateAction(val label: String) {
 data class CameraUiState(
     val isCameraReady: Boolean = false,
     val isCapturing: Boolean = false,
-    val isProcessing: Boolean = false,
+    /** Shots still being processed, newest first. */
+    val processing: List<ProcessingQueue.Job> = emptyList(),
+    /** The unfinished shot open in the gallery, if any. */
+    val openedJob: Long? = null,
     val lighting: LightingMode = LightingMode.OFF,
     val isFrontCamera: Boolean = false,
     val mirrorFrontPhotos: Boolean = true,

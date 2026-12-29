@@ -1,5 +1,7 @@
 package com.example.camera
 
+import java.util.concurrent.atomic.AtomicLong
+import android.graphics.Bitmap
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -24,7 +26,15 @@ import kotlinx.coroutines.sync.withLock
  */
 object ProcessingQueue {
 
-    class Outcome(val result: Result<CapturedPhoto>, val seconds: Float, val shotSeconds: Float)
+    class Outcome(val id: Long, val result: Result<CapturedPhoto>, val seconds: Float, val shotSeconds: Float)
+
+    /** A shot not yet saved, with its blurred first look once that is ready. */
+    data class Job(val id: Long, val preview: Bitmap? = null)
+
+    private val ids = AtomicLong()
+    private val inHand = MutableStateFlow<List<Job>>(emptyList())
+    /** Shots taken and still being processed, newest first. */
+    val jobs = inHand.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val oneAtATime = Mutex() // memory allows only one photo to be edited at once
@@ -54,7 +64,16 @@ object ProcessingQueue {
     fun submit(context: Context, request: PhotoProcessor.ProcessRequest, startedAt: Long) {
         val processor = PhotoProcessor(context.applicationContext)
         val shotSeconds = (SystemClock.elapsedRealtime() - startedAt) / 1000f
+        val id = ids.incrementAndGet()
+        inHand.update { listOf(Job(id)) + it }
+        // Made straight away, even while an earlier photo is still being worked on
+        val look = scope.launch {
+            val preview = processor.preview(request)
+            inHand.update { list -> list.map { if (it.id == id) it.copy(preview = preview) else it } }
+        }
         scope.launch {
+            // Processing deletes the camera file the preview is read from
+            look.join()
             val result = try {
                 Result.success(oneAtATime.withLock { processor.processAndSave(request) })
             } catch (e: Throwable) {
@@ -62,7 +81,9 @@ object ProcessingQueue {
                 Result.failure(e)
             }
             waiting.update { it - 1 }
-            finished.emit(Outcome(result, (SystemClock.elapsedRealtime() - startedAt) / 1000f, shotSeconds))
+            // The outcome goes first, so the finished photo is there as the blurred one leaves
+            finished.emit(Outcome(id, result, (SystemClock.elapsedRealtime() - startedAt) / 1000f, shotSeconds))
+            inHand.update { list -> list.filterNot { it.id == id } }
         }
     }
 }

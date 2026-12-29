@@ -36,7 +36,6 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Cameraswitch
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -342,19 +341,9 @@ fun BottomControlDock(
                     )
                 }
 
-                if (uiState.isProcessing) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .background(ObsidianBlack.copy(alpha = 0.6f), RoundedCornerShape(16.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            color = LumaGoldBright,
-                            strokeWidth = 2.2.dp,
-                        )
-                    }
+                // The newest unfinished shot, blurred, until the photo itself takes its place
+                uiState.processing.firstOrNull()?.let { job ->
+                    ProcessingPreview(job, mark = 34.dp, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)))
                 }
             }
 

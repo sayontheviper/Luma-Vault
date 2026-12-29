@@ -53,9 +53,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.atan2
@@ -768,21 +765,19 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     /** Shows what the queue saves, including shots left over from before the app was closed. */
     private fun followQueue() {
         viewModelScope.launch {
-            // A shot still being captured is shown on the shutter, not as processing
-            combine(
-                ProcessingQueue.pending,
-                _uiState.map { it.isCapturing }.distinctUntilChanged(),
-            ) { count, capturing -> count > (if (capturing) 1 else 0) }.collect { saving ->
-                _uiState.update { it.copy(isProcessing = saving) }
-            }
+            ProcessingQueue.jobs.collect { jobs -> _uiState.update { it.copy(processing = jobs) } }
         }
         viewModelScope.launch {
             ProcessingQueue.outcomes.collect { outcome ->
+                if (outcome.result.isFailure && _uiState.value.openedJob == outcome.id) openProcessing(null)
                 outcome.result.onSuccess { saved ->
                     _uiState.update { s ->
                         s.copy(
                             lastCapturedPhoto = saved,
                             vaultPhotos = listOf(saved) + s.vaultPhotos.filterNot { it.uri == saved.uri },
+                            // Watching it process: carry on to the finished photo
+                            selectedGalleryPhoto = if (s.openedJob == outcome.id) saved else s.selectedGalleryPhoto,
+                            openedJob = s.openedJob.takeIf { it != outcome.id },
                         )
                     }
                     feedback.play(Cue.SAVED)
@@ -819,7 +814,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun closeGallery() {
-        _uiState.update { it.copy(showGallery = false, selectedGalleryPhoto = null) }
+        _uiState.update { it.copy(showGallery = false, selectedGalleryPhoto = null, openedJob = null) }
+    }
+
+    fun openProcessing(id: Long?) {
+        _uiState.update { it.copy(openedJob = id) }
     }
 
     fun selectGalleryPhoto(photo: CapturedPhoto?) {

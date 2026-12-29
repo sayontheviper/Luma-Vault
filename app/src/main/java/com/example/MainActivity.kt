@@ -151,6 +151,9 @@ class MainActivity : ComponentActivity() {
                         GalleryScreen(
                             photos = uiState.vaultPhotos,
                             selectedPhoto = uiState.selectedGalleryPhoto,
+                            processing = uiState.processing,
+                            openedJob = uiState.openedJob,
+                            onOpenJob = viewModel::openProcessing,
                             onSelectPhoto = viewModel::selectGalleryPhoto,
                             onShare = { viewModel.sharePhoto(it.uri) },
                             onOpenExternal = { viewModel.openPhotoExternal(it.uri) },
