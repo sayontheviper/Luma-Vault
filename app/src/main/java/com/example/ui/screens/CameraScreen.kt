@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.camera.DeviceTier
 import kotlin.math.roundToInt
 import com.example.ui.components.turnsWithRoom
 import androidx.compose.runtime.derivedStateOf
@@ -118,11 +119,21 @@ fun CameraScreen(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
+    // A modest phone shows the camera on its own surface, which is far lighter to draw. Colour
+    // effects can only be laid over the other kind, so that is used while one is on.
+    val modest = remember { DeviceTier.isModest(context) }
+    val tinted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (!uiState.palette.isNeutral ||
+        (uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id && uiState.filterIntensity > 0.01f))
+    val previewMode = if (modest && !tinted) {
+        PreviewView.ImplementationMode.PERFORMANCE
+    } else {
+        PreviewView.ImplementationMode.COMPATIBLE
+    }
     val previewView = remember {
         PreviewView(context).apply {
             // COMPATIBLE mode uses TextureView so live Android 12+ RenderEffect ColorMatrix filters
             // render directly onto the real-time camera preview at 60fps!
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            implementationMode = previewMode
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
@@ -138,6 +149,14 @@ fun CameraScreen(
 
     LaunchedEffect(lifecycleOwner, previewView) {
         viewModel.bindCamera(lifecycleOwner, previewView)
+    }
+
+    // The kind of surface only changes when the camera is connected again
+    LaunchedEffect(previewMode) {
+        if (previewView.implementationMode != previewMode) {
+            previewView.implementationMode = previewMode
+            viewModel.bindCamera(lifecycleOwner, previewView)
+        }
     }
 
     DisposableEffect(lifecycleOwner) {

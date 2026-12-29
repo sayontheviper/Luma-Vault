@@ -1,5 +1,7 @@
 package com.example
 
+import kotlin.math.abs
+import com.example.camera.DeviceTier
 import android.content.pm.ActivityInfo
 import android.Manifest
 import android.content.Intent
@@ -58,7 +60,11 @@ class MainActivity : ComponentActivity() {
         val current = display.mode
         val fastest = display.supportedModes
             .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
-            .maxByOrNull { it.refreshRate } ?: return
+            .let { modes ->
+                // A modest phone holds an even 60 better than it chases 90 or 120
+                if (DeviceTier.isModest(this)) modes.minByOrNull { abs(it.refreshRate - 60f) }
+                else modes.maxByOrNull { it.refreshRate }
+            } ?: return
         window.attributes = window.attributes.apply {
             preferredDisplayModeId = fastest.modeId
             // Some phones heed only the rate
