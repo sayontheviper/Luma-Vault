@@ -240,7 +240,7 @@ class PhotoProcessor(private val context: Context) {
             val fileName = if (heic != null) "LV_$timestamp.heic" else "LV_$timestamp.jpg"
             val processedTemp = heic ?: File.createTempFile("luma_out_", ".jpg", context.cacheDir).also { file ->
                 FileOutputStream(file).use { out ->
-                    working.compress(Bitmap.CompressFormat.JPEG, 98, out)
+                    working.compress(Bitmap.CompressFormat.JPEG, 100, out)
                 }
                 writeExifMetadata(file, request, finalWidth, finalHeight)
             }
@@ -427,10 +427,13 @@ class PhotoProcessor(private val context: Context) {
             PhotoProcessingProfile.FILM -> 0.2f
         }
         // A cropped picture has already been enlarged, and strong sharpening only roughens it:
-        // go gently, and not at all once two frames have been merged
+        // go gently, and hardly at all once frames have been merged
+        // Far in (about 1.8x and beyond) the picture is soft enough that a little more helps
+        val far = request.digitalZoom >= 1.8f
         val amount = when {
             request.digitalZoom < 1.08f -> full
-            cleaned && !request.mergeToDouble -> 0f
+            cleaned && !request.mergeToDouble -> if (far) 0.35f else 0f
+            far && !cleaned -> min(full * 2, 0.7f)
             else -> min(full, 0.35f)
         }
 

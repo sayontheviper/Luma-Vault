@@ -57,7 +57,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.atan2
 
-private const val BURST_FRAMES = 2
+private const val BURST_FRAMES = 3
 /** Between 28mm and 35mm on a usual main lens. */
 private const val MERGE_FROM_ZOOM = 1.3f
 
