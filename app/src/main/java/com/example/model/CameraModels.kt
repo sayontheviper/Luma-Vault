@@ -145,6 +145,8 @@ data class CameraUiState(
     val isCapturing: Boolean = false,
     /** Shots still being processed, newest first. */
     val processing: List<ProcessingQueue.Job> = emptyList(),
+    /** Focal length of each vault photo, 0 if unrecorded; read when search is first opened. */
+    val vaultFocals: Map<android.net.Uri, Int> = emptyMap(),
     /** The unfinished shot open in the gallery, if any. */
     val openedJob: Long? = null,
     val lighting: LightingMode = LightingMode.OFF,

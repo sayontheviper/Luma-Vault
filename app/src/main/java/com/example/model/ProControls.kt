@@ -8,6 +8,8 @@ data class ProCapabilities(
     val minFocusDiopters: Float = 0f,
     /** Android white balance modes the lens offers. */
     val whiteBalanceModes: List<Int> = emptyList(),
+    /** Whether any colour temperature can be set, not just the camera's presets. */
+    val manualKelvin: Boolean = false,
 ) {
     val manualExposure get() = iso != null && shutterNanos != null
 }
@@ -17,7 +19,7 @@ data class ProSettings(
     val iso: Int? = null,
     val shutterNanos: Long? = null,
     val focusDiopters: Float? = null,
-    val whiteBalanceMode: Int? = null,
+    val whiteBalanceKelvin: Int? = null,
 ) {
     /** Setting either ISO or shutter turns automatic exposure off. */
     val manualExposure get() = iso != null || shutterNanos != null

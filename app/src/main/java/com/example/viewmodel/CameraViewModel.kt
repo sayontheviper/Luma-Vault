@@ -825,6 +825,36 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(showGallery = false, selectedGalleryPhoto = null, openedJob = null) }
     }
 
+    fun sharePhotos(photos: List<CapturedPhoto>) {
+        if (photos.size == 1) sharePhoto(photos.first().uri)
+        else if (photos.isNotEmpty()) galleryRepo.sharePhotos(photos.map { it.uri })
+    }
+
+    fun deletePhotos(photos: List<CapturedPhoto>) {
+        viewModelScope.launch {
+            val gone = photos.filter { galleryRepo.deletePhoto(it.uri) }.map { it.uri }.toSet()
+            _uiState.update { state ->
+                val left = state.vaultPhotos.filterNot { it.uri in gone }
+                state.copy(vaultPhotos = left, lastCapturedPhoto = left.firstOrNull())
+            }
+            // The gallery has no status line of its own
+            val kept = photos.size - gone.size
+            val message = if (kept == 0) "${gone.size} deleted" else "${gone.size} deleted, $kept couldn't be"
+            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Reads the lens of any photo not looked at yet, for searching. */
+    fun loadFocals() {
+        viewModelScope.launch {
+            val known = _uiState.value.vaultFocals
+            val missing = _uiState.value.vaultPhotos.map { it.uri }.filterNot { it in known }
+            if (missing.isEmpty()) return@launch
+            val found = galleryRepo.focalLengths(missing)
+            _uiState.update { it.copy(vaultFocals = it.vaultFocals + found) }
+        }
+    }
+
     fun openProcessing(id: Long?) {
         _uiState.update { it.copy(openedJob = id) }
     }
