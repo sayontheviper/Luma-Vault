@@ -752,7 +752,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         resolutionMode = state.resolutionMode,
         processingProfile = state.processingProfile,
         lighting = state.lighting,
-        lightingStrength = state.lightingStrength,
         manualExposure = state.proMode && state.pro.manualExposure &&
             state.proCapabilities.manualExposure,
         palette = state.palette,
@@ -841,10 +840,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             // The gallery has no status line of its own
             if (!opened) Toast.makeText(appContext, "$name isn't installed", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    fun setLightingStrength(strength: Float) {
-        _uiState.update { it.copy(lightingStrength = strength.coerceIn(0f, 1.5f)) }
     }
 
     fun openPhotoExternal(uri: Uri) {
