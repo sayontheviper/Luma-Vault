@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.AnimatedVisibility
+import com.example.ui.components.ProcessingPreview
+import com.example.camera.ProcessingQueue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,6 +106,9 @@ import com.example.ui.theme.StatusCoral
 fun GalleryScreen(
     photos: List<CapturedPhoto>,
     selectedPhoto: CapturedPhoto?,
+    processing: List<ProcessingQueue.Job>,
+    openedJob: Long?,
+    onOpenJob: (Long?) -> Unit,
     onSelectPhoto: (CapturedPhoto?) -> Unit,
     onShare: (CapturedPhoto) -> Unit,
     onOpenExternal: (CapturedPhoto) -> Unit,
@@ -180,7 +187,7 @@ fun GalleryScreen(
                     }
                 }
 
-                if (photos.isEmpty()) {
+                if (photos.isEmpty() && processing.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
@@ -250,6 +257,18 @@ fun GalleryScreen(
                                 }
                             },
                     ) {
+                        items(processing, key = { "job${it.id}" }) { job ->
+                            ProcessingPreview(
+                                job = job,
+                                mark = if (columns <= 3) 44.dp else 22.dp,
+                                label = columns <= 2,
+                                modifier = Modifier
+                                    .animateItem()
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .clickable(role = Role.Button) { onOpenJob(job.id) },
+                            )
+                        }
                         items(photos, key = { it.uri.toString() }) { photo ->
                             val touch = remember { MutableInteractionSource() }
                             val pressed by touch.collectIsPressedAsState()
@@ -439,6 +458,37 @@ fun GalleryScreen(
                 }
             }
         }
+        }
+
+        // An unfinished shot opened: blurred, with the name, until the photo fades in over it
+        var last by remember { mutableStateOf<ProcessingQueue.Job?>(null) }
+        val watching = processing.firstOrNull { it.id == openedJob }
+        if (watching != null) last = watching
+        AnimatedVisibility(
+            visible = watching != null,
+            enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.9f),
+            exit = fadeOut(tween(450)),
+        ) {
+            last?.let { job ->
+                BackHandler { onOpenJob(null) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(ObsidianBlack)
+                        // Nothing underneath should be tapped through it
+                        .pointerInput(Unit) { detectTapGestures { } },
+                ) {
+                    ProcessingPreview(job, mark = 72.dp, label = true, whole = true, modifier = Modifier.fillMaxSize())
+                    Box(modifier = Modifier.padding(12.dp).liquidGlass(shape = CircleShape)) {
+                        IconButton(
+                            onClick = { onOpenJob(null) },
+                            modifier = Modifier.semantics { contentDescription = "Back to Vault Grid" },
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = IvoryWhite)
+                        }
+                    }
+                }
+            }
         }
     }
 
