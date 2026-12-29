@@ -28,7 +28,7 @@ object HeifEncoder {
         val exif = exifBlock(target.parentFile, writeExif)
         val writer = HeifWriter.Builder(
             target.absolutePath, bitmap.width, bitmap.height, HeifWriter.INPUT_MODE_BITMAP,
-        ).setQuality(95).setMaxImages(1).build()
+        ).setQuality(98).setMaxImages(1).build()
         try {
             writer.start()
             if (exif != null) writer.addExifData(0, exif, 0, exif.size)

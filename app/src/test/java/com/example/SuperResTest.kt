@@ -125,6 +125,24 @@ class SuperResTest {
     }
 
     @Test
+    fun aLargeShakeLeavesNoBlocks() {
+        // The matching rows of the other frame lie well outside each strip. Working in strips
+        // must still give the same picture as working on everything at once.
+        val reference = shoot(0.0, 0.0)
+        for ((dx, dy) in listOf(2.4 to 37.3, -3.6 to -41.7)) {
+            val frames = listOf(reference, shoot(dx, dy))
+            val whole = IntArray(dstW * dstH)
+            SuperRes.merge(frames, dstW, dstH, dstH) { pixels, top, rows ->
+                pixels.copyInto(whole, top * dstW, 0, rows * dstW)
+            }
+            val strips = merge(frames)
+            val worst = whole.indices.maxOf { kotlin.math.abs((whole[it] and 255) - (strips[it] and 255)) }
+            println("shaken by $dy rows: strips differ from one pass by at most $worst levels")
+            assertTrue("strips differ by $worst levels", worst <= 2)
+        }
+    }
+
+    @Test
     fun everyRowIsWritten() {
         val out = merge(listOf(shoot(0.0, 0.0), shoot(0.5, 0.5)))
         assertEquals(0, out.count { it == 0 })
