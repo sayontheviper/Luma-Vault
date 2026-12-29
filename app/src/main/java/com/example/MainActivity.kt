@@ -61,8 +61,8 @@ class MainActivity : ComponentActivity() {
         val fastest = display.supportedModes
             .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
             .let { modes ->
-                // A modest phone holds an even 60 better than it chases 90 or 120
-                if (DeviceTier.isModest(this)) modes.minByOrNull { abs(it.refreshRate - 60f) }
+                // In economy mode the screen holds an even 60 better than it chases 90 or 120
+                if (DeviceTier.economy(this)) modes.minByOrNull { abs(it.refreshRate - 60f) }
                 else modes.maxByOrNull { it.refreshRate }
             } ?: return
         window.attributes = window.attributes.apply {
@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
             LumaVaultTheme {
                 val viewModel: CameraViewModel = viewModel()
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                // Economy mode also changes the screen's refresh rate
+                LaunchedEffect(uiState.economyMode) { preferSmoothestRefreshRate() }
 
                 var hasCameraPermission by remember {
                     mutableStateOf(

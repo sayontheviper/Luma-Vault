@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import com.example.camera.DeviceTier
 import kotlin.math.roundToInt
 import com.example.ui.components.turnsWithRoom
 import androidx.compose.runtime.derivedStateOf
@@ -119,12 +118,11 @@ fun CameraScreen(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    // A modest phone shows the camera on its own surface, which is far lighter to draw. Colour
+    // Economy mode shows the camera on its own surface, which is far lighter to draw. Colour
     // effects can only be laid over the other kind, so that is used while one is on.
-    val modest = remember { DeviceTier.isModest(context) }
     val tinted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (!uiState.palette.isNeutral ||
         (uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id && uiState.filterIntensity > 0.01f))
-    val previewMode = if (modest && !tinted) {
+    val previewMode = if (uiState.economyMode && !tinted) {
         PreviewView.ImplementationMode.PERFORMANCE
     } else {
         PreviewView.ImplementationMode.COMPATIBLE
@@ -151,9 +149,12 @@ fun CameraScreen(
         viewModel.bindCamera(lifecycleOwner, previewView)
     }
 
-    // The kind of surface only changes when the camera is connected again
-    LaunchedEffect(previewMode) {
-        if (previewView.implementationMode != previewMode) {
+    // Surface, preview size and frame rate only change when the camera is connected again
+    var connectedAs by remember { mutableStateOf(previewMode to uiState.economyMode) }
+    LaunchedEffect(previewMode, uiState.economyMode) {
+        val wanted = previewMode to uiState.economyMode
+        if (connectedAs != wanted) {
+            connectedAs = wanted
             previewView.implementationMode = previewMode
             viewModel.bindCamera(lifecycleOwner, previewView)
         }
@@ -532,6 +533,7 @@ fun CameraScreen(
                         onSetSounds = viewModel::setSoundsEnabled,
                         onSetVolumeShutter = viewModel::setVolumeShutter,
                         onSetBurstDetail = viewModel::setBurstDetail,
+                        onSetEconomy = viewModel::setEconomyMode,
                         onUpdate = viewModel::onUpdateButton,
                         onSetAccent = viewModel::setAccent,
                         onStepAccent = viewModel::stepAccent,

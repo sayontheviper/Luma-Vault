@@ -168,6 +168,8 @@ data class CameraUiState(
     val soundsEnabled: Boolean = true,
     val volumeShutter: Boolean = true,
     val burstDetail: Boolean = false,
+    /** Lighter on the phone: see DeviceTier. */
+    val economyMode: Boolean = false,
     /** Length of the long exposure in progress, if any. */
     val exposingSeconds: Float? = null,
     val update: UpdateState = UpdateState(),

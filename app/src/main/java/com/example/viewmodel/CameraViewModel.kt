@@ -29,6 +29,7 @@ import com.example.model.UpdateAction
 import com.example.model.UpdateState
 import com.example.camera.PhotoProcessor
 import com.example.camera.ProcessingQueue
+import com.example.camera.DeviceTier
 import com.example.ui.theme.Accent
 import com.example.ui.theme.AccentTheme
 import com.example.data.CameraPreferences
@@ -58,6 +59,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.atan2
 
 private const val BURST_FRAMES = 3
+private const val ECONOMY_BURST_FRAMES = 2
 /** Between 28mm and 35mm on a usual main lens. */
 private const val MERGE_FROM_ZOOM = 1.3f
 
@@ -72,7 +74,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     /** Width over height of the viewfinder, so photos from any trigger are cropped to match. */
     var viewportRatio = 9f / 16f
 
-    private val _uiState = MutableStateFlow(CameraUiState())
+    private val _uiState = MutableStateFlow(CameraUiState(economyMode = DeviceTier.economy(application)))
     val uiState: StateFlow<CameraUiState> = _uiState.asStateFlow()
 
     private val _roll = MutableStateFlow(0f)
@@ -419,6 +421,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         feedback.play(toggleCue(enabled))
     }
 
+    fun setEconomyMode(enabled: Boolean) {
+        DeviceTier.setEconomy(appContext, enabled)
+        _uiState.update { it.copy(economyMode = enabled) }
+        feedback.play(toggleCue(enabled))
+    }
+
     fun setBurstDetail(enabled: Boolean) {
         _uiState.update { it.copy(burstDetail = enabled) }
         viewModelScope.launch { preferences.setBurstDetail(enabled) }
@@ -713,12 +721,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 val flashMayFire = !state.isFrontCamera &&
                     (state.flashMode == FlashModeOption.ON || state.flashMode == FlashModeOption.AUTO)
                 val extraDetail = state.resolutionMode == ResolutionMode.MP_25 && state.burstDetail
-                // A cropped picture (35mm and beyond) is cleaned up from two frames
+                // A cropped picture (35mm and beyond) is cleaned up from several frames
                 val burst = (extraDetail || state.digitalZoom >= MERGE_FROM_ZOOM) &&
                     !flashMayFire && exposure == null
                 if (burst) showStatus("Hold still…")
                 val files = if (burst) {
-                    cameraEngine.captureBurst(BURST_FRAMES)
+                    cameraEngine.captureBurst(if (state.economyMode) ECONOMY_BURST_FRAMES else BURST_FRAMES)
                 } else {
                     listOf(cameraEngine.captureTempPhoto())
                 }
