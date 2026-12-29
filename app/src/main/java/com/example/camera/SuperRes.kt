@@ -333,7 +333,7 @@ object SuperRes {
         val scaleY = dstH.toFloat() / srcH
 
         // Each thread holds tens of megabytes of working rows
-        val threads = (Runtime.getRuntime().maxMemory() / 2 / (48L shl 20)).toInt()
+        val threads = (Runtime.getRuntime().maxMemory() / 2 / (64L shl 20)).toInt()
         Parallel.strips(dstH, stripRows, threads) {
             val process = { top: Int, rows: Int ->
                 val from = maxOf(0, top - MARGIN)
