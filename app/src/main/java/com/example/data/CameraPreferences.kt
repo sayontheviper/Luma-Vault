@@ -17,6 +17,7 @@ import com.example.model.GridOverlayStyle
 import com.example.model.PhotoProcessingProfile
 import com.example.model.ColorPalette
 import com.example.model.ColorStyle
+import com.example.model.FilterUsage
 import com.example.model.ResolutionMode
 import com.example.ui.theme.AccentTheme
 import kotlinx.coroutines.flow.Flow
@@ -42,12 +43,14 @@ data class StoredCameraPrefs(
     val burstDetail: Boolean = false,
     val accent: AccentTheme = AccentTheme.GOLD,
     val favoriteFilters: Set<String> = emptySet(),
+    val filterUsage: Map<String, Int> = emptyMap(),
 )
 
 class CameraPreferences(private val context: Context) {
 
     private object Keys {
         val FAVORITES = stringSetPreferencesKey("favorite_filters")
+        val FILTER_USAGE = stringPreferencesKey("filter_usage")
         val ACCENT = stringPreferencesKey("accent_theme")
         val MIRROR_FRONT = booleanPreferencesKey("mirror_front_photos")
         val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
@@ -118,12 +121,17 @@ class CameraPreferences(private val context: Context) {
             volumeShutter = prefs[Keys.VOLUME_SHUTTER] ?: true,
             burstDetail = prefs[Keys.BURST_DETAIL] ?: false,
             favoriteFilters = prefs[Keys.FAVORITES] ?: emptySet(),
+            filterUsage = FilterUsage.decode(prefs[Keys.FILTER_USAGE] ?: ""),
             accent = AccentTheme.entries.firstOrNull { it.name == prefs[Keys.ACCENT] } ?: AccentTheme.GOLD,
         )
     }
 
     suspend fun setFavoriteFilters(ids: Set<String>) {
         context.lumaDataStore.edit { it[Keys.FAVORITES] = ids }
+    }
+
+    suspend fun setFilterUsage(usage: Map<String, Int>) {
+        context.lumaDataStore.edit { it[Keys.FILTER_USAGE] = FilterUsage.encode(usage) }
     }
 
     suspend fun setAccent(accent: AccentTheme) {

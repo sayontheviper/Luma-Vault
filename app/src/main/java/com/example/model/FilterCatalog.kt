@@ -21,10 +21,17 @@ object FilterCatalog {
 
     val ALL_FILTERS: List<CameraFilter> by lazy { PresetData.all() }
 
-    fun filtersFor(category: FilterCategory, favorites: Set<String> = emptySet()): List<CameraFilter> =
-        listOf(DEFAULT_FILTER) + ALL_FILTERS.filter {
+    /** "None" first, then the category's filters, most used first. */
+    fun filtersFor(
+        category: FilterCategory,
+        favorites: Set<String> = emptySet(),
+        usage: Map<String, Int> = emptyMap(),
+    ): List<CameraFilter> {
+        val inCategory = ALL_FILTERS.filter {
             if (category == FilterCategory.FAVORITES) it.id in favorites else it.category == category
         }
+        return listOf(DEFAULT_FILTER) + FilterUsage.sorted(inCategory, usage) { it.id }
+    }
 
     /** Linearly interpolates between identity matrix and target filter matrix by [intensity] (0..1). */
     fun blendedMatrix(filter: CameraFilter, intensity: Float): FloatArray {

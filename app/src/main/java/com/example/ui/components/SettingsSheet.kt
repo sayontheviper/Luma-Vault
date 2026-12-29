@@ -362,6 +362,11 @@ fun SettingsSheet(
             if (uiState.update.message.isNotEmpty()) {
                 Text(uiState.update.message, style = MaterialTheme.typography.bodySmall, color = SilverText)
             }
+            if (uiState.update.action != com.example.model.UpdateAction.CHECK) {
+                uiState.updateNotes.forEach {
+                    Text("•  $it", style = MaterialTheme.typography.bodySmall, color = SilverText)
+                }
+            }
             OutlinedButton(
                 onClick = onUpdate,
                 enabled = !uiState.update.busy,

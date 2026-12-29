@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import com.example.ui.components.UpdateDialog
+import com.example.ui.screens.PhotoEditorScreen
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.screens.CameraScreen
 import com.example.ui.screens.GalleryScreen
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
                     UpdateDialog(
                         build = build,
                         megabytes = uiState.offeredMegabytes,
+                        notes = uiState.updateNotes,
                         state = uiState.update,
                         onUpdate = viewModel::onUpdateButton,
                         onLater = viewModel::postponeUpdate,
@@ -173,6 +175,23 @@ class MainActivity : ComponentActivity() {
                             onShareWhatsApp = { viewModel.shareToWhatsApp(it.uri) },
                             onDelete = viewModel::deletePhoto,
                             onBackToCamera = viewModel::closeGallery,
+                            editor = { photo, close ->
+                                PhotoEditorScreen(
+                                    photo = photo,
+                                    favorites = uiState.favoriteFilters,
+                                    usage = uiState.filterUsage,
+                                    watermark = uiState.watermark,
+                                    saving = uiState.savingEdit,
+                                    onSave = { recipe ->
+                                        viewModel.saveEdit(photo, recipe) {
+                                            close()
+                                            // Back to the grid, where the new copy is first
+                                            viewModel.selectGalleryPhoto(null)
+                                        }
+                                    },
+                                    onClose = close,
+                                )
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

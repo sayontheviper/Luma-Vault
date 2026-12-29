@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -128,8 +129,10 @@ fun GalleryScreen(
     onShareInstagram: (CapturedPhoto) -> Unit,
     onShareWhatsApp: (CapturedPhoto) -> Unit,
     onBackToCamera: () -> Unit,
+    editor: @Composable (CapturedPhoto, close: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var editing by remember { mutableStateOf<CapturedPhoto?>(null) }
     var pendingDelete by remember { mutableStateOf<CapturedPhoto?>(null) }
     // Kept here so that the grid is where it was left after looking at a photo
     val gridState = rememberLazyGridState()
@@ -543,6 +546,14 @@ fun GalleryScreen(
                         Icon(Icons.Outlined.Share, contentDescription = null, tint = IvoryWhite)
                     }
                     IconButton(
+                        onClick = { editing = shown },
+                        modifier = Modifier
+                            .testTag("viewer_edit_button")
+                            .semantics { contentDescription = "Edit Photo" },
+                    ) {
+                        Icon(Icons.Outlined.Tune, contentDescription = null, tint = IvoryWhite)
+                    }
+                    IconButton(
                         onClick = { onOpenExternal(shown) },
                         modifier = Modifier
                             .testTag("viewer_open_external_button")
@@ -594,6 +605,9 @@ fun GalleryScreen(
             }
         }
     }
+
+    // Over everything else in the vault
+    editing?.let { photo -> editor(photo) { editing = null } }
 
     if (deletingMany) {
         AlertDialog(

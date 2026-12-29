@@ -17,7 +17,13 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class AppRelease(val build: Int, val url: String, val sizeBytes: Long)
+data class AppRelease(
+    val build: Int,
+    val url: String,
+    val sizeBytes: Long,
+    /** The new features, from the release's description. */
+    val notes: List<String> = emptyList(),
+)
 
 /** Fetches newer builds from the project's GitHub releases and hands them to Android to install. */
 class AppUpdater(private val context: Context) {
@@ -43,7 +49,9 @@ class AppUpdater(private val context: Context) {
             val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
                 .firstOrNull { it.getString("name").endsWith(".apk") }
                 ?: throw IOException("The release has no APK yet")
-            AppRelease(build, apk.getString("browser_download_url"), apk.getLong("size"))
+            val notes = release.optString("body").lines().map { it.trim() }
+                .filter { it.startsWith("- ") }.map { it.removePrefix("- ") }
+            AppRelease(build, apk.getString("browser_download_url"), apk.getLong("size"), notes)
         } finally {
             connection.disconnect()
         }

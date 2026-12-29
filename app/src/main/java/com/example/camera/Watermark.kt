@@ -7,6 +7,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import android.graphics.Typeface
 import android.net.Uri
 import androidx.core.content.res.ResourcesCompat
@@ -186,6 +189,58 @@ object Watermark {
             }
         }
         logo?.recycle()
+    }
+
+    /** The "Optical Frame" style: a dark band added below the picture, in a new bitmap. */
+    fun frame(context: Context, source: Bitmap, config: WatermarkConfig, details: String, time: Date): Bitmap {
+        val barHeight = (min(source.width, source.height) * 0.078f).roundToInt().coerceAtLeast(72)
+        val out = Bitmap.createBitmap(source.width, source.height + barHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.parseColor("#0B0B0F"))
+        canvas.drawBitmap(source, 0f, 0f, null)
+
+        val pad = barHeight * 0.5f
+        val textY = source.height + barHeight * 0.61f
+
+        // Subtle gold aperture line accent
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#D4AF37")
+            strokeWidth = max(2f, barHeight * 0.025f)
+        }
+        canvas.drawLine(pad, source.height.toFloat(), out.width - pad, source.height.toFloat(), accentPaint)
+
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#F6F6F9")
+            textSize = barHeight * 0.34f
+            isFakeBoldText = true
+            letterSpacing = 0.08f
+        }
+        canvas.drawText(config.name.trim().ifEmpty { "LUMA VAULT" }, pad, textY, brandPaint)
+
+        val stamp = stamp(config, time)
+        val infoText = if (stamp.isEmpty()) details else "$stamp  ·  $details"
+        val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#C7A84A")
+            textSize = barHeight * 0.25f
+            textAlign = Paint.Align.RIGHT
+            letterSpacing = 0.04f
+        }
+        // Shrink the details if a long name leaves too little room
+        val logo = if (config.showLogo) loadImage(context) else null
+        val logoHeight = barHeight * 0.5f
+        val logoSpace = if (logo != null) logoWidth(logo, logoHeight) + pad * 0.4f else 0f
+        val room = out.width - pad * 3 - logoSpace -
+            brandPaint.measureText(config.name.trim().ifEmpty { "LUMA VAULT" })
+        val needed = infoPaint.measureText(infoText)
+        if (needed > room && room > 0) infoPaint.textSize *= room / needed
+        canvas.drawText(infoText, out.width - pad, textY, infoPaint)
+        if (logo != null) {
+            // Just before the date and time, which lead the right-hand text
+            val x = out.width - pad - infoPaint.measureText(infoText) - logoSpace
+            drawLogo(canvas, logo, x, textY - infoPaint.textSize * 0.33f, logoHeight)
+            logo.recycle()
+        }
+        return out
     }
 
     private fun drawImage(

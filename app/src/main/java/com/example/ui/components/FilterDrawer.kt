@@ -76,6 +76,7 @@ fun FilterDrawer(
     selectedFilter: CameraFilter,
     intensity: Float,
     favorites: Set<String>,
+    usage: Map<String, Int>,
     onToggleFavorite: (CameraFilter) -> Unit,
     onSelectCategory: (FilterCategory) -> Unit,
     onSelectFilter: (CameraFilter) -> Unit,
@@ -83,7 +84,7 @@ fun FilterDrawer(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val categoryFilters = FilterCatalog.filtersFor(selectedCategory, favorites)
+    val categoryFilters = FilterCatalog.filtersFor(selectedCategory, favorites, usage)
 
     Column(
         modifier = modifier
@@ -190,7 +191,7 @@ fun FilterDrawer(
         // Optical Filmstrip Swatches
         val listState = remember(selectedCategory) { LazyListState() }
         // Keep the chosen filter in view when it is changed by sliding on the viewfinder
-        LaunchedEffect(selectedCategory, selectedFilter.id) {
+        LaunchedEffect(selectedCategory, selectedFilter.id, usage) {
             val at = categoryFilters.indexOfFirst { it.id == selectedFilter.id }
             if (at >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == at }) {
                 listState.animateScrollToItem((at - 1).coerceAtLeast(0))
