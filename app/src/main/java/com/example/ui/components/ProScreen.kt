@@ -3,7 +3,7 @@ package com.example.ui.components
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import android.hardware.camera2.CameraMetadata
+import com.example.camera.presetKelvin
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -90,7 +90,7 @@ fun ProScreen(uiState: CameraUiState, viewModel: CameraViewModel, modifier: Modi
         if (caps.manualExposure) { add(ProControl.ISO); add(ProControl.SHUTTER) }
         if (uiState.exposureRangeMax > uiState.exposureRangeMin) add(ProControl.EV)
         if (caps.minFocusDiopters > 0f) add(ProControl.FOCUS)
-        if (caps.whiteBalanceModes.size > 1) add(ProControl.WB)
+        if (caps.manualKelvin || caps.whiteBalanceModes.size > 1) add(ProControl.WB)
     }
     var chosen by remember { mutableStateOf(ProControl.ISO) }
     val control = if (chosen in available) chosen else available.firstOrNull()
@@ -130,11 +130,16 @@ fun ProScreen(uiState: CameraUiState, viewModel: CameraViewModel, modifier: Modi
             ) { i -> viewModel.setProSettings(settings.copy(focusDiopters = if (i == 0) null else stops[i - 1])) }
         }
         ProControl.WB -> {
-            val modes = caps.whiteBalanceModes.filter { it != CameraMetadata.CONTROL_AWB_MODE_AUTO }
+            // Any temperature where the lens allows it, otherwise the ones its presets stand for
+            val stops = if (caps.manualKelvin) {
+                (2500..8000 step 100).toList()
+            } else {
+                caps.whiteBalanceModes.mapNotNull { presetKelvin(it) }.distinct().sorted()
+            }
             DialModel(
-                listOf("AUTO") + modes.map(::whiteBalanceName),
-                settings.whiteBalanceMode?.let { modes.indexOf(it) + 1 } ?: 0,
-            ) { i -> viewModel.setProSettings(settings.copy(whiteBalanceMode = if (i == 0) null else modes[i - 1])) }
+                listOf("AUTO") + stops.map { "${it}K" },
+                settings.whiteBalanceKelvin?.let { v -> 1 + stops.indices.minBy { abs(stops[it] - v) } } ?: 0,
+            ) { i -> viewModel.setProSettings(settings.copy(whiteBalanceKelvin = if (i == 0) null else stops[i - 1])) }
         }
     }
 
@@ -373,15 +378,4 @@ private fun focusText(diopters: Float) = when {
     diopters < 0.05f -> "∞"
     diopters >= 1f -> "${(100f / diopters).roundToInt()} cm"
     else -> String.format(Locale.US, "%.1f m", 1f / diopters)
-}
-
-private fun whiteBalanceName(mode: Int) = when (mode) {
-    CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT -> "Tungsten"
-    CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT -> "Fluoro"
-    CameraMetadata.CONTROL_AWB_MODE_WARM_FLUORESCENT -> "Warm fluoro"
-    CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT -> "Daylight"
-    CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT -> "Cloudy"
-    CameraMetadata.CONTROL_AWB_MODE_TWILIGHT -> "Twilight"
-    CameraMetadata.CONTROL_AWB_MODE_SHADE -> "Shade"
-    else -> "Mode $mode"
 }

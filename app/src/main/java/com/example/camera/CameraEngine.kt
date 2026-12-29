@@ -1,5 +1,8 @@
 package com.example.camera
 
+import kotlin.math.abs
+import android.hardware.camera2.params.RggbChannelVector
+import android.hardware.camera2.params.ColorSpaceTransform
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -61,6 +64,8 @@ import kotlin.coroutines.resumeWithException
 class CameraEngine(private val context: Context) {
     // Read each time, as it can be changed in Settings
     private val economy get() = DeviceTier.economy(context)
+    private var meteredTransform: ColorSpaceTransform? = null
+    private var calibration: Pair<Kelvin.Calibration?, Kelvin.Calibration?> = null to null
 
     private companion object {
         const val PREVIEW_MAX_EXPOSURE_NANOS = 66_666_666L // 1/15 s
@@ -211,6 +216,7 @@ class CameraEngine(private val context: Context) {
 
         val provider = initialize()
         provider.unbindAll()
+        meteredTransform = null // belongs to the lens that was open
 
         val displayRotation = context.getSystemService(DisplayManager::class.java)
             ?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
@@ -241,6 +247,17 @@ class CameraEngine(private val context: Context) {
                 result: TotalCaptureResult,
             ) {
                 frames?.complete(Unit)
+                // The camera's own colour matrix, kept for setting white balance by hand
+                if (result.get(CaptureResult.CONTROL_AWB_MODE) != CaptureRequest.CONTROL_AWB_MODE_OFF) {
+                    result.get(CaptureResult.COLOR_CORRECTION_TRANSFORM)?.let {
+                        val first = meteredTransform == null
+                        meteredTransform = it
+                        // A temperature chosen before the camera had reported is applied now
+                        if (first && proSettings.whiteBalanceKelvin != null) {
+                            ContextCompat.getMainExecutor(context).execute { applyProSettings() }
+                        }
+                    }
+                }
                 if (result.get(CaptureResult.CONTROL_AE_MODE) != CaptureRequest.CONTROL_AE_MODE_OFF) {
                     result.get(CaptureResult.SENSOR_SENSITIVITY)?.let { meteredIso = it }
                     result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { meteredShutter = it }
@@ -404,6 +421,39 @@ class CameraEngine(private val context: Context) {
         camera.cameraControl.setZoomRatio(cameraZoom)
     }
 
+    /** The sensor's colour calibration under its first or second reference light, if it says. */
+    private fun readCalibration(chars: CameraCharacteristics, which: Int): Kelvin.Calibration? = runCatching {
+        val light: Int? = if (which == 1) {
+            chars.get(CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT1)
+        } else {
+            chars.get(CameraCharacteristics.SENSOR_REFERENCE_ILLUMINANT2)?.toInt()
+        }
+        val colour = chars.get(
+            if (which == 1) CameraCharacteristics.SENSOR_COLOR_TRANSFORM1 else CameraCharacteristics.SENSOR_COLOR_TRANSFORM2
+        )!!
+        val unit = chars.get(
+            if (which == 1) CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM1 else CameraCharacteristics.SENSOR_CALIBRATION_TRANSFORM2
+        )
+        val temperature = when (light) {
+            17, 3 -> 2856 // standard light A, tungsten
+            23 -> 5000 // D50
+            20, 1, 4 -> 5500 // D55, daylight, flash
+            21 -> 6504 // D65
+            22 -> 7500 // D75
+            2, 14 -> 4200 // fluorescent
+            else -> return@runCatching null
+        }
+        fun ColorSpaceTransform.at(row: Int, column: Int) = getElement(column, row).toDouble()
+        // Per-unit calibration applied after the reference matrix
+        val matrix = DoubleArray(9) { i ->
+            val row = i / 3
+            val column = i % 3
+            if (unit == null) colour.at(row, column)
+            else (0..2).sumOf { unit.at(row, it) * colour.at(it, column) }
+        }
+        Kelvin.Calibration(temperature, matrix)
+    }.getOrNull()
+
     private fun readProCapabilities(cameraId: String?): ProCapabilities {
         val chars = cameraId?.let { id -> runCatching { cameraManager?.getCameraCharacteristics(id) }.getOrNull() }
             ?: return ProCapabilities()
@@ -413,7 +463,13 @@ class CameraEngine(private val context: Context) {
         val time = chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
         val canFocus = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
             ?.contains(CameraCharacteristics.CONTROL_AF_MODE_OFF) == true
+        calibration = readCalibration(chars, 1) to readCalibration(chars, 2)
+        val manualColour = chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING) == true &&
+            chars.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES)
+                ?.contains(CameraCharacteristics.CONTROL_AWB_MODE_OFF) == true
         return ProCapabilities(
+            manualKelvin = manualColour,
             iso = if (manualSensor && iso != null) iso.lower..iso.upper else null,
             shutterNanos = if (manualSensor && time != null) time.lower..time.upper else null,
             minFocusDiopters = if (canFocus) {
@@ -472,8 +528,23 @@ class CameraEngine(private val context: Context) {
                 CaptureRequest.LENS_FOCUS_DISTANCE, focus.coerceIn(0f, caps.minFocusDiopters),
             )
         }
-        settings.whiteBalanceMode?.takeIf { it in caps.whiteBalanceModes }?.let {
-            options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, it)
+        settings.whiteBalanceKelvin?.let { kelvin ->
+            val transform = meteredTransform
+            if (caps.manualKelvin && transform != null) {
+                val gains = Kelvin.gains(kelvin, calibration.first, calibration.second)
+                options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_OFF)
+                options.setCaptureRequestOption(
+                    CaptureRequest.COLOR_CORRECTION_MODE, CaptureRequest.COLOR_CORRECTION_MODE_TRANSFORM_MATRIX,
+                )
+                options.setCaptureRequestOption(CaptureRequest.COLOR_CORRECTION_TRANSFORM, transform)
+                options.setCaptureRequestOption(
+                    CaptureRequest.COLOR_CORRECTION_GAINS, RggbChannelVector(gains[0], gains[1], gains[1], gains[2]),
+                )
+            } else {
+                caps.whiteBalanceModes.filter { presetKelvin(it) != null }
+                    .minByOrNull { abs(presetKelvin(it)!! - kelvin) }
+                    ?.let { options.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, it) }
+            }
         }
         Camera2CameraControl.from(camera.cameraControl).setCaptureRequestOptions(options.build())
     }
@@ -581,4 +652,16 @@ class CameraEngine(private val context: Context) {
         }
         captureExecutor.shutdown()
     }
+}
+
+/** The colour temperature a camera's white balance preset is meant for. */
+fun presetKelvin(mode: Int): Int? = when (mode) {
+    CameraCharacteristics.CONTROL_AWB_MODE_INCANDESCENT -> 2850
+    CameraCharacteristics.CONTROL_AWB_MODE_WARM_FLUORESCENT -> 3000
+    CameraCharacteristics.CONTROL_AWB_MODE_FLUORESCENT -> 4200
+    CameraCharacteristics.CONTROL_AWB_MODE_DAYLIGHT -> 5500
+    CameraCharacteristics.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT -> 6500
+    CameraCharacteristics.CONTROL_AWB_MODE_SHADE -> 7500
+    CameraCharacteristics.CONTROL_AWB_MODE_TWILIGHT -> 12000
+    else -> null
 }

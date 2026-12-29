@@ -1,5 +1,7 @@
 package com.example.data
 
+import androidx.exifinterface.media.ExifInterface
+import android.content.ClipData
 import java.io.File
 import androidx.core.content.FileProvider
 import android.graphics.BitmapFactory
@@ -103,6 +105,36 @@ class GalleryRepository(private val context: Context) {
             context.contentResolver.delete(uri, null, null) > 0
         } catch (_: Exception) {
             false
+        }
+    }
+
+    fun sharePhotos(uris: List<Uri>) {
+        val list = ArrayList(uris)
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "image/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, list)
+            // The chooser passes read access on for everything listed here
+            clipData = ClipData.newRawUri(null, list.first()).apply {
+                list.drop(1).forEach { addItem(ClipData.Item(it)) }
+            }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share Photos").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+    }
+
+    /** The 35mm-equivalent focal length each photo was taken at, read from the file. */
+    suspend fun focalLengths(uris: List<Uri>): Map<Uri, Int> = withContext(Dispatchers.IO) {
+        buildMap {
+            for (uri in uris) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use {
+                        ExifInterface(it).getAttributeInt(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0)
+                    }
+                }.getOrNull()?.let { put(uri, it) }
+            }
         }
     }
 

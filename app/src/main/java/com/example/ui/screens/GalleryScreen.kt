@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.foundation.ExperimentalFoundationApi
+import com.example.model.VaultFilter
+import android.net.Uri
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.AnimatedVisibility
 import com.example.ui.components.ProcessingPreview
@@ -37,6 +43,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,11 +109,16 @@ import com.example.ui.theme.StatusCoral
  * Built-in zero-permission Vault Gallery reading exclusively from DCIM/LumaVault,
  * with full-screen inspection, EXIF summary badge, share, external view, and delete actions.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GalleryScreen(
     photos: List<CapturedPhoto>,
     selectedPhoto: CapturedPhoto?,
     processing: List<ProcessingQueue.Job>,
+    focals: Map<Uri, Int>,
+    onNeedFocals: () -> Unit,
+    onShareMany: (List<CapturedPhoto>) -> Unit,
+    onDeleteMany: (List<CapturedPhoto>) -> Unit,
     openedJob: Long?,
     onOpenJob: (Long?) -> Unit,
     onSelectPhoto: (CapturedPhoto?) -> Unit,
@@ -124,8 +136,36 @@ fun GalleryScreen(
     // Thumbnails across the grid, changed by pinching
     var columns by rememberSaveable { mutableIntStateOf(3) }
 
+    // Search by date and lens
+    var searching by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf(VaultFilter()) }
+    val matching = remember(photos, filter, focals) {
+        if (!filter.active) photos
+        else photos.filter { filter.accepts(it.dateAddedSec * 1000, focals[it.uri]) }
+    }
+    LaunchedEffect(searching, photos) { if (searching) onNeedFocals() }
+    // A photo just processed may fall outside the search; show everything rather than the wrong one
+    val viewable = if (selectedPhoto != null && matching.none { it.uri == selectedPhoto.uri }) photos else matching
+
+    // Long press picks photos to share or delete together
+    var picked by remember { mutableStateOf(emptySet<Uri>()) }
+    val chosen = matching.filter { it.uri in picked }
+    val choosing = chosen.isNotEmpty()
+    var deletingMany by remember { mutableStateOf(false) }
+    fun toggle(uri: Uri) {
+        picked = if (uri in picked) picked - uri else picked + uri
+    }
+
     BackHandler {
-        if (selectedPhoto != null) onSelectPhoto(null) else onBackToCamera()
+        when {
+            selectedPhoto != null -> onSelectPhoto(null)
+            choosing -> picked = emptySet()
+            searching -> {
+                searching = false
+                filter = VaultFilter()
+            }
+            else -> onBackToCamera()
+        }
     }
 
     Box(
@@ -149,42 +189,95 @@ fun GalleryScreen(
         if (shown == null) {
             // Grid View
             Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(modifier = Modifier.liquidGlass(shape = CircleShape)) {
+                if (choosing) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         IconButton(
-                            onClick = onBackToCamera,
+                            onClick = { picked = emptySet() },
+                            modifier = Modifier.semantics { contentDescription = "Cancel selection" },
+                        ) { Icon(Icons.Outlined.Close, contentDescription = null, tint = IvoryWhite) }
+                        Text(
+                            text = "${chosen.size} selected",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = IvoryWhite,
+                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                        )
+                        TextButton(onClick = { picked = matching.map { it.uri }.toSet() }) {
+                            Text("All", color = LumaGoldBright)
+                        }
+                        IconButton(
+                            onClick = { onShareMany(chosen) },
+                            modifier = Modifier.semantics { contentDescription = "Share selected" },
+                        ) { Icon(Icons.Outlined.Share, contentDescription = null, tint = IvoryWhite) }
+                        IconButton(
+                            onClick = { deletingMany = true },
+                            modifier = Modifier.semantics { contentDescription = "Delete selected" },
+                        ) { Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = StatusCoral) }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.liquidGlass(shape = CircleShape)) {
+                            IconButton(
+                                onClick = onBackToCamera,
+                                modifier = Modifier
+                                    .testTag("gallery_back_button")
+                                    .semantics { contentDescription = "Back to Camera" },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                    contentDescription = null,
+                                    tint = IvoryWhite,
+                                )
+                            }
+                        }
+                        Column(
                             modifier = Modifier
-                                .testTag("gallery_back_button")
-                                .semantics { contentDescription = "Back to Camera" },
+                                .weight(1f)
+                                .padding(horizontal = 14.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.gallery_title),
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = IvoryWhite,
+                            )
+                            Text(
+                                text = if (filter.active) "${matching.size} of ${photos.size} photos" else "${photos.size} photos · DCIM/LumaVault",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LumaGoldBright,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                if (searching) filter = VaultFilter()
+                                searching = !searching
+                            },
+                            modifier = Modifier.semantics { contentDescription = "Search by date and lens" },
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                imageVector = if (searching) Icons.Outlined.Close else Icons.Outlined.Search,
                                 contentDescription = null,
-                                tint = IvoryWhite,
+                                tint = if (searching) LumaGoldBright else IvoryWhite,
                             )
                         }
                     }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 14.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.gallery_title),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = IvoryWhite,
-                        )
-                        Text(
-                            text = "${photos.size} photos · DCIM/LumaVault",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = LumaGoldBright,
-                        )
-                    }
+                }
+
+                AnimatedVisibility(visible = searching) {
+                    VaultSearchBar(
+                        filter = filter,
+                        focals = focals.values.filter { it > 0 }.distinct().sorted(),
+                        onChange = {
+                            filter = it
+                            picked = emptySet()
+                        },
+                    )
                 }
 
                 if (photos.isEmpty() && processing.isEmpty()) {
@@ -269,7 +362,7 @@ fun GalleryScreen(
                                     .clickable(role = Role.Button) { onOpenJob(job.id) },
                             )
                         }
-                        items(photos, key = { it.uri.toString() }) { photo ->
+                        items(matching, key = { it.uri.toString() }) { photo ->
                             val touch = remember { MutableInteractionSource() }
                             val pressed by touch.collectIsPressedAsState()
                             val scale by animateFloatAsState(
@@ -286,9 +379,10 @@ fun GalleryScreen(
                                     .aspectRatio(1f)
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(ObsidianElevated)
-                                    .clickable(
+                                    .combinedClickable(
                                         role = Role.Button,
-                                        onClick = { onSelectPhoto(photo) },
+                                        onClick = { if (choosing) toggle(photo.uri) else onSelectPhoto(photo) },
+                                        onLongClick = { toggle(photo.uri) },
                                         indication = ripple(color = LumaGoldBright),
                                         interactionSource = touch,
                                     )
@@ -300,6 +394,15 @@ fun GalleryScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
+                                if (photo.uri in picked) {
+                                    Box(Modifier.fillMaxSize().background(ObsidianBlack.copy(alpha = 0.35f)))
+                                    Icon(
+                                        imageVector = Icons.Outlined.CheckCircle,
+                                        contentDescription = "Selected",
+                                        tint = LumaGoldBright,
+                                        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp),
+                                    )
+                                }
                                 if (columns <= 3) {
                                     Box(
                                         modifier = Modifier
@@ -326,9 +429,9 @@ fun GalleryScreen(
         } else {
             // Full-screen Viewer
             Box(modifier = Modifier.fillMaxSize()) {
-                val current by rememberUpdatedState(photos)
+                val current by rememberUpdatedState(viewable)
                 val pager = rememberPagerState(
-                    initialPage = photos.indexOfFirst { it.uri == shown.uri }.coerceAtLeast(0),
+                    initialPage = viewable.indexOfFirst { it.uri == shown.uri }.coerceAtLeast(0),
                 ) { current.size }
                 LaunchedEffect(pager) {
                     snapshotFlow { pager.settledPage }.drop(1).collect { page ->
@@ -339,13 +442,13 @@ fun GalleryScreen(
                 var zoomed by remember { mutableStateOf(false) }
                 HorizontalPager(
                     state = pager,
-                    key = { photos.getOrNull(it)?.uri?.toString() ?: it },
+                    key = { viewable.getOrNull(it)?.uri?.toString() ?: it },
                     beyondViewportPageCount = 1,
                     // While zoomed in, a drag moves around the picture instead
                     userScrollEnabled = !zoomed,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
-                    photos.getOrNull(page)?.let { photo ->
+                    viewable.getOrNull(page)?.let { photo ->
                         ZoomablePhoto(
                             photo = photo,
                             active = page == pager.currentPage,
@@ -362,7 +465,7 @@ fun GalleryScreen(
                 }
 
                 Filmstrip(
-                    photos = photos,
+                    photos = viewable,
                     pager = pager,
                     // Just above the action bar
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp),
@@ -490,6 +593,27 @@ fun GalleryScreen(
                 }
             }
         }
+    }
+
+    if (deletingMany) {
+        AlertDialog(
+            onDismissRequest = { deletingMany = false },
+            containerColor = ObsidianElevated,
+            title = { Text("Delete ${chosen.size} photos?", color = IvoryWhite) },
+            text = { Text(stringResource(R.string.delete_confirm_body), color = SilverText) },
+            confirmButton = {
+                TextButton(onClick = {
+                    deletingMany = false
+                    onDeleteMany(chosen)
+                    picked = emptySet()
+                }) { Text(stringResource(R.string.action_delete), color = StatusCoral) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMany = false }) {
+                    Text(stringResource(R.string.cancel), color = Color.White)
+                }
+            },
+        )
     }
 
     pendingDelete?.let { photo ->
