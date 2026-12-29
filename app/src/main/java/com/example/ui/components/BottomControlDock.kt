@@ -1,6 +1,8 @@
 package com.example.ui.components
 
-import kotlin.math.roundToInt
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.geometry.Size
@@ -9,15 +11,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -88,8 +83,6 @@ fun BottomControlDock(
     uiState: CameraUiState,
     onSelectLens: (HardwareLens) -> Unit,
     onSelectLighting: (LightingMode) -> Unit,
-    onStepLighting: (Int) -> Unit,
-    onLightingStrength: (Float) -> Unit,
     onStepLens: (Int) -> Unit,
     onToggleFilters: () -> Unit,
     onToggleStyles: () -> Unit,
@@ -200,39 +193,6 @@ fun BottomControlDock(
             )
         }
 
-        // How strong the chosen light is; slides open only while a light is on
-        AnimatedVisibility(
-            visible = uiState.lighting != LightingMode.OFF,
-            enter = expandVertically(spring(stiffness = 380f)) + fadeIn(),
-            exit = shrinkVertically(spring(stiffness = 380f)) + fadeOut(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .liquidGlass(shape = RoundedCornerShape(22.dp))
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Slider(
-                    value = uiState.lightingStrength,
-                    onValueChange = onLightingStrength,
-                    valueRange = 0f..1.5f,
-                    colors = SliderDefaults.colors(thumbColor = LumaGoldBright, activeTrackColor = LumaGold),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("lighting_strength")
-                        .semantics { contentDescription = "Light strength" },
-                )
-                Text(
-                    text = "${(uiState.lightingStrength * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LumaGoldBright,
-                    modifier = Modifier.width(40.dp),
-                )
-            }
-        }
-
         // Row 2: photo and lighting modes (no video mode). A highlight glides to the chosen one.
         val spots = remember { mutableStateMapOf<LightingMode, Pair<Float, Float>>() }
         val spot = spots[uiState.lighting]
@@ -240,11 +200,41 @@ fun BottomControlDock(
         val pillX by animateFloatAsState(spot?.first ?: 0f, glide, label = "pillX")
         val pillWidth by animateFloatAsState(spot?.second ?: 0f, glide, label = "pillWidth")
         val pillColour = LumaGoldSoft
+        // Slide a finger along the strip and the mode under it is chosen
+        val chosen by rememberUpdatedState(uiState.lighting)
+        val select by rememberUpdatedState(onSelectLighting)
+        val openPro by rememberUpdatedState(onOpenPro)
         Row(
             modifier = Modifier
                 .liquidGlass(shape = RoundedCornerShape(22.dp))
-                .swipeToStep(onStep = onStepLighting)
                 .padding(horizontal = 4.dp, vertical = 2.dp)
+                .pointerInput(Unit) {
+                    var x = 0f
+                    var picked = LightingMode.OFF
+                    fun follow() {
+                        val under = spots.entries.firstOrNull { (_, s) -> x >= s.first && x < s.first + s.second }?.key
+                        if (under != null && under != picked) {
+                            picked = under
+                            select(under)
+                        }
+                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            x = it.x
+                            picked = chosen
+                            follow()
+                        },
+                        onDragEnd = {
+                            // Letting go past the last mode, over PRO, opens the Pro screen
+                            val end = spots.values.maxOfOrNull { it.first + it.second } ?: return@detectHorizontalDragGestures
+                            if (x > end + 8.dp.toPx()) openPro()
+                        },
+                    ) { change, _ ->
+                        change.consume()
+                        x = change.position.x
+                        follow()
+                    }
+                }
                 .drawBehind {
                     if (pillWidth > 0f) {
                         val height = 38.dp.toPx()

@@ -144,8 +144,6 @@ data class CameraUiState(
     val isCapturing: Boolean = false,
     val isProcessing: Boolean = false,
     val lighting: LightingMode = LightingMode.OFF,
-    /** How strong the chosen light is: 1 is the standard look. */
-    val lightingStrength: Float = 1f,
     val isFrontCamera: Boolean = false,
     val mirrorFrontPhotos: Boolean = true,
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
