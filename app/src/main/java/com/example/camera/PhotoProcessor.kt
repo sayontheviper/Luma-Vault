@@ -71,6 +71,10 @@ class PhotoProcessor(private val context: Context) {
         val rawFile: File,
         /** Further frames of the same scene, merged for detail in the 2x option. */
         val burstFiles: List<File> = emptyList(),
+        /** Merge the frames into twice the megapixels, not at the camera's own size. */
+        val mergeToDouble: Boolean = false,
+        /** Crop factor beyond the lens in use: above 1 the camera has enlarged the picture. */
+        val digitalZoom: Float = 1f,
         val isFrontCamera: Boolean,
         val mirrorFrontPhotos: Boolean,
         val aspectRatio: AspectRatioOption,
@@ -120,7 +124,7 @@ class PhotoProcessor(private val context: Context) {
     private fun render(request: ProcessRequest): CapturedPhoto {
             var note: String? = null
             // Further burst frames are decoded alongside the first
-            val extra = if (request.resolutionMode == ResolutionMode.MP_25 && request.burstFiles.isNotEmpty()) {
+            val extra = if (request.burstFiles.isNotEmpty()) {
                 FutureTask { decodeBurst(request) }.also { Thread(it).start() }
             } else {
                 null
@@ -149,12 +153,14 @@ class PhotoProcessor(private val context: Context) {
 
             // Several frames are merged straight into the 2x size; one frame is enlarged later
             var merged = false
+            var cleaned = false
             if (extra != null) {
-                val result = mergeBurst(working, extra.get())
+                val result = mergeBurst(working, extra.get(), request.mergeToDouble)
                 if (result != null) {
                     working.recycle()
                     working = result
-                    merged = true
+                    merged = request.mergeToDouble
+                    cleaned = true
                 } else {
                     note = "not enough memory to merge the burst, enlarged one frame"
                 }
@@ -174,7 +180,7 @@ class PhotoProcessor(private val context: Context) {
             }
 
             // 3. Denoise, sharpen and tone at native resolution, before any resampling
-            enhance(working, request.processingProfile, request.manualExposure)
+            enhance(working, request, cleaned)
 
             // 4. Face lighting
             if (search != null && faceCopy != null) {
@@ -377,15 +383,15 @@ class PhotoProcessor(private val context: Context) {
         return frames
     }
 
-    /** The reference and the other burst frames merged at twice the megapixels, or null. */
-    private fun mergeBurst(reference: Bitmap, extra: List<Bitmap>): Bitmap? {
+    /** The reference and the other burst frames merged, or null. */
+    private fun mergeBurst(reference: Bitmap, extra: List<Bitmap>, double: Boolean): Bitmap? {
         var out: Bitmap? = null
         try {
             val others = extra.filter { it.width == reference.width && it.height == reference.height }
             if (others.isEmpty()) return null
             val pixels = reference.width.toLong() * reference.height
             val (width, height) = ImageEnhance.sizeFor(
-                reference.width, reference.height, min(pixels * 2, MAX_OUTPUT_PIXELS),
+                reference.width, reference.height, if (double) min(pixels * 2, MAX_OUTPUT_PIXELS) else pixels,
             )
             val target = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             out = target
@@ -402,7 +408,9 @@ class PhotoProcessor(private val context: Context) {
     }
 
     /** Tone curve plus noise-aware sharpening, in place, holding only three rows at a time. */
-    private fun enhance(bitmap: Bitmap, profile: PhotoProcessingProfile, keepExposure: Boolean) {
+    private fun enhance(bitmap: Bitmap, request: ProcessRequest, cleaned: Boolean) {
+        val profile = request.processingProfile
+        val keepExposure = request.manualExposure
         val w = bitmap.width
         val h = bitmap.height
         val thumb = Bitmap.createScaledBitmap(bitmap, 256, 256, true)
@@ -412,11 +420,18 @@ class PhotoProcessor(private val context: Context) {
         // An exposure chosen by hand is left as shot: no auto brightening
         val curve = if (keepExposure) IntArray(256) { it } else ImageEnhance.toneCurve(sample)
 
-        val amount = when (profile) {
+        val full = when (profile) {
             PhotoProcessingProfile.NATURAL -> 0.35f
             PhotoProcessingProfile.CRISP_25MP -> 0.7f
             PhotoProcessingProfile.VIVID -> 0.55f
             PhotoProcessingProfile.FILM -> 0.2f
+        }
+        // A cropped picture has already been enlarged, and strong sharpening only roughens it:
+        // go gently, and not at all once two frames have been merged
+        val amount = when {
+            request.digitalZoom < 1.08f -> full
+            cleaned && !request.mergeToDouble -> 0f
+            else -> min(full, 0.35f)
         }
 
         // Strips are edited in place, so the rows on each strip border are saved before any

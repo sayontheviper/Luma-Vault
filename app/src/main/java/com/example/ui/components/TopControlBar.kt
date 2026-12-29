@@ -282,7 +282,7 @@ fun OpticalTelemetryRibbon(
     ) {
         if (lens != null) {
             Text(
-                text = "${lens.equiv35mm}mm",
+                text = "${uiState.focalEquivalent}mm",
                 style = MaterialTheme.typography.labelSmall,
                 color = LumaGoldBright,
             )
