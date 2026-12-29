@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">Luma Vault</string>
+    <string name="permission_title">Luma Vault</string>
+    <string name="permission_subtitle">Precision optics, 25MP supersampled capture, classified cinema filters, and customizable portrait bokeh.</string>
+    <string name="permission_grant_button">Enable Camera</string>
+    <string name="permission_denied_message">Camera access is required to capture photographs. Enable it in system settings.</string>
+    <string name="permission_open_settings">Open Settings</string>
+    <string name="mode_photo">PHOTO</string>
+    <string name="mode_portrait">PORTRAIT</string>
+    <string name="action_capture">Capture Photo</string>
+    <string name="action_switch_camera">Switch Camera</string>
+    <string name="action_open_gallery">Open Gallery</string>
+    <string name="action_flash">Flash Mode</string>
+    <string name="action_aspect_ratio">Aspect Ratio</string>
+    <string name="action_resolution">Resolution</string>
+    <string name="action_settings">Camera Settings</string>
+    <string name="action_filters">Filters</string>
+    <string name="action_bokeh">Bokeh Studio</string>
+    <string name="action_mirror_toggle">Mirror Front Photos</string>
+    <string name="action_back">Back</string>
+    <string name="action_share">Share</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_open_external">View in Photos</string>
+    <string name="gallery_title">Vault</string>
+    <string name="gallery_empty_title">Your Vault is Empty</string>
+    <string name="gallery_empty_subtitle">Captured photos with full optical metadata appear here.</string>
+    <string name="photo_saved_toast">Saved to DCIM/LumaVault</string>
+    <string name="delete_confirm_title">Delete Photo?</string>
+    <string name="delete_confirm_body">This will permanently remove the photo from your device.</string>
+    <string name="cancel">Cancel</string>
+</resources>

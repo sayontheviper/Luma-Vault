@@ -1,0 +1,59 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # In-app updates only install if every build is signed with the same key,
+      # kept in the SIGNING_KEYSTORE repository secret (base64 of the keystore file)
+      - name: Prepare the signing key
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+        run: |
+          if [ -n "$SIGNING_KEYSTORE" ]; then
+            printf '%s' "$SIGNING_KEYSTORE" | base64 -d > debug.keystore
+          else
+            echo "::warning::SIGNING_KEYSTORE is not set, so this APK cannot update an installed one"
+            keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+      - name: Test the burst merge
+        run: bash gradlew :app:testDebugUnitTest --tests com.example.SuperResTest --no-daemon --stacktrace
+      - name: Build debug APK
+        run: bash gradlew :app:assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luma-vault-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Publish the APK as a release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk luma-vault.apk
+          # Re-running a job keeps its build number: replace that release's APK instead of failing
+          if gh release view "build-${{ github.run_number }}" >/dev/null 2>&1; then
+            gh release upload "build-${{ github.run_number }}" luma-vault.apk --clobber
+            exit 0
+          fi
+          gh release create "build-${{ github.run_number }}" luma-vault.apk \
+            --target "$GITHUB_SHA" --latest \
+            --title "Luma Vault build ${{ github.run_number }}" \
+            --notes "Update from inside the app: Settings, then Check for updates."
