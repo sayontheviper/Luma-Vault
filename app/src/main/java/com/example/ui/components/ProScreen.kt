@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.hardware.camera2.CameraMetadata
@@ -171,6 +172,7 @@ fun ProScreen(uiState: CameraUiState, viewModel: CameraViewModel, modifier: Modi
                 color = LumaGoldBright,
                 modifier = Modifier
                     .padding(top = 8.dp)
+                    .turnsWithRoom()
                     .background(ObsidianBlack.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             )
@@ -251,6 +253,7 @@ private fun ArcDial(model: DialModel, onTick: () -> Unit, modifier: Modifier) {
     val current by rememberUpdatedState(model)
     val tick by rememberUpdatedState(onTick)
     val measurer = rememberTextMeasurer()
+    val turn = LocalPhoneTurn.current
     val labelStyle = MaterialTheme.typography.labelSmall
     val valueStyle = MaterialTheme.typography.titleLarge
     // The dial glides between stops instead of jumping
@@ -317,7 +320,9 @@ private fun ArcDial(model: DialModel, onTick: () -> Unit, modifier: Modifier) {
             if (!on && offset % 3 == 0) {
                 val text = measurer.measure(label, labelStyle.copy(color = SilverText))
                 val at = point(degrees, radius - 24.dp.toPx())
-                drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f))
+                rotate(turn.value, at) {
+                    drawText(text, topLeft = Offset(at.x - text.size.width / 2f, at.y - text.size.height / 2f))
+                }
             }
         }
 
@@ -325,10 +330,10 @@ private fun ArcDial(model: DialModel, onTick: () -> Unit, modifier: Modifier) {
             model.labels.getOrElse(model.selected) { "" },
             valueStyle.copy(color = LumaGoldBright),
         )
-        drawText(
-            value,
-            topLeft = Offset(center.x - value.size.width / 2f, center.y - radius * 0.62f),
-        )
+        val middle = Offset(center.x, center.y - radius * 0.62f + value.size.height / 2f)
+        rotate(turn.value, middle) {
+            drawText(value, topLeft = Offset(middle.x - value.size.width / 2f, middle.y - value.size.height / 2f))
+        }
     }
 }
 
@@ -340,6 +345,7 @@ private fun Pill(label: String, selected: Boolean, onClick: () -> Unit) {
         color = if (selected) LumaGoldBright else IvoryWhite,
         maxLines = 1,
         modifier = Modifier
+            .turnsWithRoom()
             .clip(RoundedCornerShape(18.dp))
             .background(if (selected) LumaGoldSoft else ObsidianBlack.copy(alpha = 0.55f))
             .clickable(onClick = onClick)
@@ -353,7 +359,7 @@ private fun Action(label: String, tag: String, onClick: () -> Unit) {
         text = label,
         style = MaterialTheme.typography.labelMedium,
         color = IvoryWhite,
-        modifier = Modifier.clickable(onClick = onClick).padding(12.dp).testTag(tag),
+        modifier = Modifier.turnsWithRoom().clickable(onClick = onClick).padding(12.dp).testTag(tag),
     )
 }
 

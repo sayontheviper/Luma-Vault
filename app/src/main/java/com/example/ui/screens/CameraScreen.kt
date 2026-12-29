@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
-import com.example.ui.components.isSideways
+import kotlin.math.roundToInt
+import com.example.ui.components.turnsWithRoom
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.core.spring
 import com.example.ui.components.turnedPanel
 import com.example.ui.components.LocalPhoneTurn
 import com.example.model.AspectRatioOption
@@ -194,7 +197,16 @@ fun CameraScreen(
     }
 
     val turn by viewModel.cameraEngine.controlTurn.collectAsStateWithLifecycle()
-    val angle = animateFloatAsState(turn, tween(280), label = "turn")
+    val angle = animateFloatAsState(
+        turn, spring(dampingRatio = 0.82f, stiffness = 220f), label = "turn",
+    )
+    // Which side the phone lies on, following the turn as it happens: -1, 0 or 1
+    val side by remember {
+        derivedStateOf {
+            val quarter = (((angle.value / 90f).roundToInt() % 4) + 4) % 4
+            when (quarter) { 1 -> 1; 3 -> -1; else -> 0 }
+        }
+    }
 
     CompositionLocalProvider(LocalPhoneTurn provides angle) {
     BoxWithConstraints(
@@ -333,43 +345,58 @@ fun CameraScreen(
                 onOpenSettings = { viewModel.togglePanel(ActivePanel.SETTINGS) },
             )
 
-            OpticalTelemetryRibbon(uiState = uiState)
-
-            // Transient Liquid Glass Status Toast Pill
-            var toast by remember { mutableStateOf("") }
-            uiState.statusMessage?.let { toast = it }
-            AnimatedVisibility(
-                visible = uiState.statusMessage != null,
-                enter = fadeIn() + slideInVertically { -it / 2 },
-                exit = fadeOut() + slideOutVertically { -it / 2 },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .liquidGlass(shape = RoundedCornerShape(18.dp), active = true)
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = toast,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = LumaGoldBright,
-                    )
-                }
-            }
-
             // Center flexible space (shows exposure trim chip if user tapped to focus)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
+                // Lens readout and messages, along whichever edge is now the top
+                Column(
+                    modifier = Modifier
+                        .align(
+                            when (side) {
+                                1 -> Alignment.CenterEnd
+                                -1 -> Alignment.CenterStart
+                                else -> Alignment.TopCenter
+                            }
+                        )
+                        .turnsWithRoom(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    OpticalTelemetryRibbon(uiState = uiState)
+
+                    // Transient Liquid Glass Status Toast Pill
+                    var toast by remember { mutableStateOf("") }
+                    uiState.statusMessage?.let { toast = it }
+                    AnimatedVisibility(
+                        visible = uiState.statusMessage != null,
+                        enter = fadeIn() + slideInVertically { -it / 2 },
+                        exit = fadeOut() + slideOutVertically { -it / 2 },
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .liquidGlass(shape = RoundedCornerShape(18.dp), active = true)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = toast,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LumaGoldBright,
+                            )
+                        }
+                    }
+                }
+
                 androidx.compose.animation.AnimatedVisibility(
                     visible = uiState.showFocusReticle && uiState.exposureRangeMax > uiState.exposureRangeMin,
                     enter = fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 14.dp),
+                        .align(if (side == 1) Alignment.CenterStart else Alignment.CenterEnd)
+                        .padding(horizontal = 14.dp)
+                        .turnsWithRoom(),
                 ) {
                     Row(
                         modifier = Modifier
@@ -397,28 +424,30 @@ fun CameraScreen(
                         )
                     }
                 }
-            }
 
             // Expandable Liquid Glass Drawers (centered cleanly with max width for tablets)
             Box(
+                contentAlignment = Alignment.BottomCenter,
                 modifier = Modifier
+                    // Turned sideways, a panel stands along the edge that is now the bottom
+                    .align(
+                        when (side) {
+                            1 -> Alignment.CenterStart
+                            -1 -> Alignment.CenterEnd
+                            else -> Alignment.BottomCenter
+                        }
+                    )
                     .widthIn(max = 560.dp)
-                    .fillMaxWidth()
+                    .then(if (side == 0) Modifier.fillMaxWidth() else Modifier)
                     .padding(horizontal = 12.dp),
-                // Turned sideways, a panel stands along the edge that is now at the bottom
-                contentAlignment = when {
-                    !isSideways(turn) -> Alignment.TopCenter
-                    (turn % 360f + 360f) % 360f < 180f -> Alignment.TopStart
-                    else -> Alignment.TopEnd
-                },
             ) {
-                this@Column.AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.FRAMING,
                     enter = panelEnter,
                     exit = panelExit,
                 ) {
                     FramingPanel(
-                        modifier = Modifier.turnedPanel(turn, angle).keepTaps(),
+                        modifier = Modifier.turnedPanel(angle).keepTaps(),
                         aspectRatio = uiState.aspectRatio,
                         gridStyle = uiState.gridStyle,
                         guideOrientation = uiState.guideOrientation,
@@ -431,13 +460,13 @@ fun CameraScreen(
                     )
                 }
 
-                this@Column.AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.FILTERS,
                     enter = panelEnter,
                     exit = panelExit,
                 ) {
                     FilterDrawer(
-                        modifier = Modifier.turnedPanel(turn, angle).keepTaps(),
+                        modifier = Modifier.turnedPanel(angle).keepTaps(),
                         selectedCategory = uiState.selectedCategory,
                         selectedFilter = uiState.selectedFilter,
                         intensity = uiState.filterIntensity,
@@ -450,13 +479,13 @@ fun CameraScreen(
                     )
                 }
 
-                this@Column.AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.PALETTE,
                     enter = panelEnter,
                     exit = panelExit,
                 ) {
                     StylesPanel(
-                        modifier = Modifier.turnedPanel(turn, angle).keepTaps(),
+                        modifier = Modifier.turnedPanel(angle).keepTaps(),
                         palette = uiState.palette,
                         onChange = viewModel::setPalette,
                         onStepStyle = viewModel::stepStyle,
@@ -464,13 +493,13 @@ fun CameraScreen(
                     )
                 }
 
-                this@Column.AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = uiState.activePanel == ActivePanel.SETTINGS,
                     enter = panelEnter,
                     exit = panelExit,
                 ) {
                     SettingsSheet(
-                        modifier = Modifier.turnedPanel(turn, angle).keepTaps(),
+                        modifier = Modifier.turnedPanel(angle).keepTaps(),
                         uiState = uiState,
                         onToggleMirror = viewModel::toggleMirrorFrontPhotos,
                         onSelectProfile = viewModel::setProcessingProfile,
@@ -490,6 +519,7 @@ fun CameraScreen(
                         onClose = viewModel::closePanels,
                     )
                 }
+            }
             }
 
             Spacer(modifier = Modifier.height(6.dp))

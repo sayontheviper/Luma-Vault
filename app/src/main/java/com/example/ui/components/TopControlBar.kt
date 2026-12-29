@@ -219,6 +219,7 @@ private fun GlassQuickLabelPill(
     val contentColor = if (active) LumaGoldBright else IvoryWhite
     Box(
         modifier = Modifier
+            .turnsWithRoom()
             .minimumInteractiveComponentSize()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(20.dp))
@@ -241,7 +242,7 @@ private fun GlassQuickLabelPill(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(16.dp).turnsWithPhone(),
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = label,

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -182,6 +183,7 @@ fun BottomControlDock(
                 val fill by animateColorAsState(if (isSelected) LumaGoldSoft else Color.Transparent, label = "mode")
                 Box(
                     modifier = Modifier
+                        .turnsWithRoom()
                         .minimumInteractiveComponentSize()
                         .heightIn(min = 38.dp)
                         .clip(RoundedCornerShape(18.dp))
@@ -207,6 +209,7 @@ fun BottomControlDock(
             }
             Box(
                 modifier = Modifier
+                    .turnsWithRoom()
                     .minimumInteractiveComponentSize()
                     .heightIn(min = 38.dp)
                     .clip(RoundedCornerShape(18.dp))
@@ -334,6 +337,7 @@ private fun DockShortcutPill(
 ) {
     Box(
         modifier = Modifier
+            .turnsWithRoom()
             .minimumInteractiveComponentSize()
             .heightIn(min = 48.dp)
             .liquidGlass(
@@ -358,13 +362,15 @@ private fun DockShortcutPill(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (active) LumaGoldBright else IvoryWhite,
-                modifier = Modifier.size(16.dp).turnsWithPhone(),
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = if (active) LumaGoldBright else IvoryWhite,
                 maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 92.dp),
             )
         }
     }
