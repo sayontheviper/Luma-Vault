@@ -31,30 +31,30 @@ object FaceLighting {
     private const val MAP_SIDE = 360
 
     /** [scale] converts detection coordinates to [bitmap] coordinates. */
-    fun apply(bitmap: Bitmap, faces: List<Face>, scale: Float, mode: LightingMode) {
-        if (mode == LightingMode.OFF) return
+    fun apply(bitmap: Bitmap, faces: List<Face>, scale: Float, mode: LightingMode, strength: Float = 1f) {
+        if (mode == LightingMode.OFF || strength <= 0f) return
         if (faces.isEmpty()) {
             // Natural light still makes sense without a face: a gentle fill of the shadows
-            if (mode == LightingMode.NATURAL) fill(bitmap)
+            if (mode == LightingMode.NATURAL) fill(bitmap, strength)
             return
         }
-        faces.forEach { light(bitmap, it, scale, mode) }
+        faces.forEach { light(bitmap, it, scale, mode, strength) }
     }
 
-    private fun fill(bitmap: Bitmap) {
+    private fun fill(bitmap: Bitmap, strength: Float) {
         val width = bitmap.width
         Parallel.strips(bitmap.height, 64) {
             val pixels = IntArray(width * 64)
             val process = { top: Int, rows: Int ->
                 synchronized(bitmap) { bitmap.getPixels(pixels, 0, width, 0, top, width, rows) }
-                for (i in 0 until width * rows) pixels[i] = relight(pixels[i], 0f, 0.10f, 0f)
+                for (i in 0 until width * rows) pixels[i] = relight(pixels[i], 0f, 0.10f * strength, 0f)
                 synchronized(bitmap) { bitmap.setPixels(pixels, 0, width, 0, top, width, rows) }
             }
             process
         }
     }
 
-    private fun light(bitmap: Bitmap, face: Face, scale: Float, mode: LightingMode) {
+    private fun light(bitmap: Bitmap, face: Face, scale: Float, mode: LightingMode, strength: Float) {
         val box = face.boundingBox
         val cx = box.exactCenterX() * scale
         val cy = box.exactCenterY() * scale
@@ -164,7 +164,7 @@ object FaceLighting {
         val lift = FloatArray(mw * mh)
         val shade = FloatArray(mw * mh)
         for (i in values.indices) {
-            val a = (mask[i] ushr 24) / 255f / 255f
+            val a = (mask[i] ushr 24) / 255f / 255f * strength
             gain[i] = ((values[i] shr 16) and 255) * a
             lift[i] = ((values[i] shr 8) and 255) * a
             shade[i] = (values[i] and 255) * a

@@ -81,6 +81,7 @@ class PhotoProcessor(private val context: Context) {
         val resolutionMode: ResolutionMode,
         val processingProfile: PhotoProcessingProfile,
         val lighting: LightingMode,
+        val lightingStrength: Float = 1f,
         val manualExposure: Boolean = false,
         val palette: ColorPalette,
         val filter: CameraFilter,
@@ -187,7 +188,7 @@ class PhotoProcessor(private val context: Context) {
                 val faces = search.get()
                 val faceScale = max(working.width, working.height).toFloat() / max(faceCopy.width, faceCopy.height)
                 faceCopy.recycle()
-                FaceLighting.apply(working, faces, faceScale, request.lighting)
+                FaceLighting.apply(working, faces, faceScale, request.lighting, request.lightingStrength)
                 if (faces.isEmpty() && request.lighting != LightingMode.NATURAL) {
                     note = "no face found, ${request.lighting.title} not applied"
                 }

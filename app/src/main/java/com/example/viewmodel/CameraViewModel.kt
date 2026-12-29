@@ -1,5 +1,8 @@
 package com.example.viewmodel
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import android.widget.Toast
 import com.example.model.FilterCatalog
 import com.example.model.ColorStyle
 import android.app.Application
@@ -579,12 +582,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         AccentTheme.entries.getOrNull(Accent.current.ordinal + step)?.let(::setAccent)
     }
 
-    fun stepGalleryPhoto(step: Int) {
-        val state = _uiState.value
-        val at = state.vaultPhotos.indexOfFirst { it.uri == state.selectedGalleryPhoto?.uri }
-        if (at >= 0) state.vaultPhotos.getOrNull(at + step)?.let(::selectGalleryPhoto)
-    }
-
     /** A sideways slide on the viewfinder changes whatever is open. */
     fun swipeViewfinder(step: Int) {
         val state = _uiState.value
@@ -755,6 +752,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         resolutionMode = state.resolutionMode,
         processingProfile = state.processingProfile,
         lighting = state.lighting,
+        lightingStrength = state.lightingStrength,
         manualExposure = state.proMode && state.pro.manualExposure &&
             state.proCapabilities.manualExposure,
         palette = state.palette,
@@ -831,6 +829,22 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
     fun sharePhoto(uri: Uri) {
         galleryRepo.sharePhoto(uri)
+    }
+
+    fun shareToInstagram(uri: Uri) = shareTo(uri, "Instagram", "com.instagram.android")
+
+    fun shareToWhatsApp(uri: Uri) = shareTo(uri, "WhatsApp", "com.whatsapp", "com.whatsapp.w4b")
+
+    private fun shareTo(uri: Uri, name: String, vararg packages: String) {
+        viewModelScope.launch {
+            val opened = withContext(Dispatchers.IO) { galleryRepo.shareTo(uri, *packages) }
+            // The gallery has no status line of its own
+            if (!opened) Toast.makeText(appContext, "$name isn't installed", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun setLightingStrength(strength: Float) {
+        _uiState.update { it.copy(lightingStrength = strength.coerceIn(0f, 1.5f)) }
     }
 
     fun openPhotoExternal(uri: Uri) {
