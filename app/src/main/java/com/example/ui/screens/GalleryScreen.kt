@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import kotlin.math.abs
 import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -107,6 +114,8 @@ fun GalleryScreen(
     var pendingDelete by remember { mutableStateOf<CapturedPhoto?>(null) }
     // Kept here so that the grid is where it was left after looking at a photo
     val gridState = rememberLazyGridState()
+    // Thumbnails across the grid, changed by pinching
+    var columns by rememberSaveable { mutableIntStateOf(3) }
 
     BackHandler {
         if (selectedPhoto != null) onSelectPhoto(null) else onBackToCamera()
@@ -211,11 +220,35 @@ fun GalleryScreen(
                 } else {
                     LazyVerticalGrid(
                         state = gridState,
-                        columns = GridCells.Adaptive(minSize = 112.dp),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        columns = GridCells.Fixed(columns),
+                        contentPadding = PaddingValues(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // Two fingers are taken before the grid can scroll or open a photo
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    var pinched = 1f
+                                    var two = false
+                                    do {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (event.changes.count { it.pressed } > 1) two = true
+                                        if (two) {
+                                            pinched *= event.calculateZoom()
+                                            if (pinched > 1.25f) {
+                                                columns = (columns - 1).coerceAtLeast(2)
+                                                pinched = 1f
+                                            } else if (pinched < 0.8f) {
+                                                columns = (columns + 1).coerceAtMost(7)
+                                                pinched = 1f
+                                            }
+                                            event.changes.forEach { it.consume() }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            },
                     ) {
                         items(photos, key = { it.uri.toString() }) { photo ->
                             val touch = remember { MutableInteractionSource() }
@@ -231,8 +264,8 @@ fun GalleryScreen(
                                         scaleX = scale
                                         scaleY = scale
                                     }
-                                    .aspectRatio(0.85f)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .aspectRatio(1f)
+                                    .clip(RoundedCornerShape(3.dp))
                                     .background(ObsidianElevated)
                                     .clickable(
                                         role = Role.Button,
@@ -248,21 +281,23 @@ fun GalleryScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .background(
-                                            color = ObsidianBlack.copy(alpha = 0.72f),
-                                            shape = RoundedCornerShape(8.dp),
+                                if (columns <= 3) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                            .background(
+                                                color = ObsidianBlack.copy(alpha = 0.72f),
+                                                shape = RoundedCornerShape(8.dp),
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = photo.megapixelsLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = LumaGoldBright,
                                         )
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = photo.megapixelsLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = LumaGoldBright,
-                                    )
+                                    }
                                 }
                             }
                         }
@@ -282,17 +317,20 @@ fun GalleryScreen(
                     }
                 }
                 // The photo follows the finger, the next one coming up slightly smaller behind
+                var zoomed by remember { mutableStateOf(false) }
                 HorizontalPager(
                     state = pager,
                     key = { photos.getOrNull(it)?.uri?.toString() ?: it },
                     beyondViewportPageCount = 1,
+                    // While zoomed in, a drag moves around the picture instead
+                    userScrollEnabled = !zoomed,
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     photos.getOrNull(page)?.let { photo ->
-                        AsyncImage(
-                            model = photo.uri,
-                            contentDescription = photo.displayName,
-                            contentScale = ContentScale.Fit,
+                        ZoomablePhoto(
+                            photo = photo,
+                            active = page == pager.currentPage,
+                            onZoomed = { zoomed = it },
                             modifier = Modifier.fillMaxSize().graphicsLayer {
                                 val away = abs((pager.currentPage - page) + pager.currentPageOffsetFraction)
                                     .coerceIn(0f, 1f)
@@ -303,6 +341,13 @@ fun GalleryScreen(
                         )
                     }
                 }
+
+                Filmstrip(
+                    photos = photos,
+                    pager = pager,
+                    // Just above the action bar
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 84.dp),
+                )
 
                 // Quick sharing, under the right thumb
                 Column(
