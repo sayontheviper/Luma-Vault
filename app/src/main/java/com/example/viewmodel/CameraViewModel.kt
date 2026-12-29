@@ -24,6 +24,9 @@ import com.example.camera.Feedback
 import com.example.camera.Feedback.Cue
 import com.example.camera.HardwareLensDetector
 import com.example.data.AppRelease
+import com.example.camera.EditRecipe
+import com.example.camera.PhotoEditor
+import com.example.model.FilterUsage
 import com.example.data.AppUpdater
 import com.example.model.UpdateAction
 import com.example.model.UpdateState
@@ -110,6 +113,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     mirrorFrontPhotos = prefs.mirrorFrontPhotos,
                     palette = prefs.palette,
                     favoriteFilters = prefs.favoriteFilters,
+                    filterUsage = prefs.filterUsage,
                     aspectRatio = prefs.aspectRatio,
                     resolutionMode = prefs.resolutionMode,
                     processingProfile = prefs.processingProfile,
@@ -521,6 +525,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    private fun countFilter(filter: CameraFilter) {
+        if (filter.id == FilterCatalog.DEFAULT_FILTER.id) return
+        val usage = FilterUsage.used(_uiState.value.filterUsage, filter.id)
+        _uiState.update { it.copy(filterUsage = usage) }
+        viewModelScope.launch { preferences.setFilterUsage(usage) }
+    }
+
     fun selectFilterCategory(category: FilterCategory) {
         _uiState.update { it.copy(selectedCategory = category) }
     }
@@ -571,11 +582,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     fun stepFilter(step: Int) {
         val state = _uiState.value
         var category = state.selectedCategory
-        var list = FilterCatalog.filtersFor(category, state.favoriteFilters)
+        var list = FilterCatalog.filtersFor(category, state.favoriteFilters, state.filterUsage)
         var at = list.indexOfFirst { it.id == state.selectedFilter.id }.coerceAtLeast(0) + step
         if (at !in list.indices) {
             category = FilterCategory.entries.getOrNull(category.ordinal + step) ?: return
-            list = FilterCatalog.filtersFor(category, state.favoriteFilters)
+            list = FilterCatalog.filtersFor(category, state.favoriteFilters, state.filterUsage)
             // Going forward skips the new category's "None"
             at = if (step > 0) 1.coerceAtMost(list.lastIndex) else list.lastIndex
         }
@@ -633,6 +644,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             // Settings may have started its own check or download meanwhile
             if (found.build == postponedBuild || _uiState.value.update != current) return@launch
             release = found
+            _uiState.update { it.copy(updateNotes = found.notes) }
             val mb = found.sizeBytes / 1_000_000
             setUpdate("Build ${found.build} is available · $mb MB", UpdateAction.DOWNLOAD)
             _uiState.update { it.copy(offeredBuild = found.build, offeredMegabytes = mb) }
@@ -658,6 +670,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         setUpdate("Checking…", busy = true)
                         release = updater.check()
                         val found = release
+                        _uiState.update { it.copy(updateNotes = found?.notes.orEmpty()) }
                         if (found == null) {
                             setUpdate("You have the latest version")
                         } else {
@@ -733,6 +746,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 // From here the photo is saved even if the app is closed
                 ProcessingQueue.submit(appContext, request(state, files), started)
                 handedOver = true
+                countFilter(state.selectedFilter)
                 _uiState.update { it.copy(isCapturing = false, exposingSeconds = null) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -852,6 +866,31 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             if (missing.isEmpty()) return@launch
             val found = galleryRepo.focalLengths(missing)
             _uiState.update { it.copy(vaultFocals = it.vaultFocals + found) }
+        }
+    }
+
+    private val editor = PhotoEditor(appContext)
+
+    /** Writes the edit as a new photo; the one edited is left as it is. */
+    fun saveEdit(photo: CapturedPhoto, recipe: EditRecipe, onSaved: () -> Unit) {
+        if (_uiState.value.savingEdit) return
+        _uiState.update { it.copy(savingEdit = true) }
+        viewModelScope.launch {
+            val message = try {
+                editor.save(photo, recipe, _uiState.value.saveHeic)
+                countFilter(recipe.filter)
+                refreshGallery()
+                onSaved()
+                "Saved as a new photo"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't save: ${e.localizedMessage ?: "error"}"
+            } catch (_: OutOfMemoryError) {
+                "Not enough memory to save this edit"
+            }
+            _uiState.update { it.copy(savingEdit = false) }
+            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
         }
     }
 

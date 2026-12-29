@@ -9,7 +9,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.Canvas
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,24 +81,7 @@ fun StylesPanel(
                 modifier = Modifier.fillMaxWidth().swipeToStep(stepWidth = 28.dp, repeat = true, onStep = onStepStyle),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Arrow("‹", "style_previous") { onStepStyle(-1) }
-                    Text(
-                        text = palette.style.label.uppercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LumaGoldBright,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Arrow("›", "style_next") { onStepStyle(1) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    ColorStyle.entries.forEach { style ->
-                        val size by animateDpAsState(if (style == palette.style) 8.dp else 5.dp, label = "dot")
-                        Box(Modifier.size(size).clip(CircleShape).background(Color(style.swatch)))
-                    }
-                }
+                ToneCarousel(palette.style, onStepStyle)
             }
 
             Text(
@@ -130,14 +120,53 @@ fun StylesPanel(
     }
 }
 
+/** Three tones at a time: the chosen one in the middle, its neighbours either side. */
 @Composable
-private fun Arrow(symbol: String, tag: String, onClick: () -> Unit) {
-    Text(
-        text = symbol,
-        style = MaterialTheme.typography.titleLarge,
-        color = IvoryWhite,
-        modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 10.dp).testTag(tag),
-    )
+private fun ToneCarousel(chosen: ColorStyle, onStep: (Int) -> Unit) {
+    AnimatedContent(
+        targetState = chosen,
+        transitionSpec = {
+            // Everything moves along by one place
+            val way = if (targetState.ordinal > initialState.ordinal) 1 else -1
+            (slideInHorizontally(tween(200)) { it / 3 * way } + fadeIn(tween(200))) togetherWith
+                (slideOutHorizontally(tween(200)) { -it / 3 * way } + fadeOut(tween(120)))
+        },
+        label = "tones",
+    ) { middle ->
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            for (offset in -1..1) {
+                val style = ColorStyle.entries.getOrNull(middle.ordinal + offset)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(enabled = offset != 0 && style != null) { onStep(offset) }
+                        .testTag(if (offset < 0) "style_previous" else if (offset > 0) "style_next" else "style_current"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // The first and last tones have an empty place beside them
+                    if (style != null) {
+                        Box(Modifier.height(30.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier
+                                    .size(if (offset == 0) 28.dp else 18.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(style.swatch))
+                            )
+                        }
+                        Text(
+                            text = style.label,
+                            style = if (offset == 0) MaterialTheme.typography.labelLarge
+                            else MaterialTheme.typography.labelSmall,
+                            color = if (offset == 0) LumaGoldBright else SilverText,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** The square pad: a grid of dots with a knob. A double tap returns to the middle. */

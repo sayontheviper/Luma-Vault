@@ -43,12 +43,13 @@ import com.example.ui.theme.SilverText
 fun WatermarkOptions(
     config: WatermarkConfig,
     onChange: (WatermarkConfig) -> Unit,
+    showSample: Boolean = true,
 ) {
     val context = LocalContext.current
     var name by remember { mutableStateOf(config.name) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (config.style != WatermarkStyle.FRAME) {
+        if (showSample && config.style != WatermarkStyle.FRAME) {
             val preview = remember(config) {
                 Bitmap.createBitmap(900, 600, Bitmap.Config.ARGB_8888).also { bitmap ->
                     val paint = Paint().apply {

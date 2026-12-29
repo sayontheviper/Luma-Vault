@@ -491,6 +491,7 @@ fun CameraScreen(
                         selectedFilter = uiState.selectedFilter,
                         intensity = uiState.filterIntensity,
                         favorites = uiState.favoriteFilters,
+                        usage = uiState.filterUsage,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onSelectCategory = viewModel::selectFilterCategory,
                         onSelectFilter = viewModel::selectFilter,

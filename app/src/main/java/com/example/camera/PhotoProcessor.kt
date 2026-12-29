@@ -1,16 +1,12 @@
 package com.example.camera
 
 import android.app.ActivityManager
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
-import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
@@ -18,12 +14,10 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.media.ExifInterface
-import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Log
 import com.google.mlkit.vision.face.Face
+import com.example.data.VaultStore
 import com.example.model.AspectRatioOption
 import com.example.model.CameraFilter
 import com.example.model.CapturedPhoto
@@ -591,62 +585,15 @@ class PhotoProcessor(private val context: Context) {
     }
 
     private fun applyOpticalWatermark(source: Bitmap, request: ProcessRequest): Bitmap {
-        val barHeight = (min(source.width, source.height) * 0.078f).roundToInt().coerceAtLeast(72)
-        val out = Bitmap.createBitmap(source.width, source.height + barHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        canvas.drawColor(Color.parseColor("#0B0B0F"))
-        canvas.drawBitmap(source, 0f, 0f, null)
-
-        val pad = barHeight * 0.5f
-        val textY = source.height + barHeight * 0.61f
-
-        // Subtle gold aperture line accent
-        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#D4AF37")
-            strokeWidth = max(2f, barHeight * 0.025f)
-        }
-        canvas.drawLine(pad, source.height.toFloat(), out.width - pad, source.height.toFloat(), accentPaint)
-
-        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F6F6F9")
-            textSize = barHeight * 0.34f
-            isFakeBoldText = true
-            letterSpacing = 0.08f
-        }
-        canvas.drawText(request.watermark.name.trim().ifEmpty { "LUMA VAULT" }, pad, textY, brandPaint)
-
         val lens = request.activeLens
         val mp = String.format(Locale.US, "%.1fMP", (source.width.toLong() * source.height.toLong()) / 1_000_000f)
-        val stamp = Watermark.stamp(request.watermark, Date())
-        val infoText = buildString {
-            if (stamp.isNotEmpty()) append("$stamp  ·  ")
+        val details = buildString {
             if (lens != null) append("${lens.equiv35mm}mm  f/${String.format(Locale.US, "%.1f", lens.apertureFStop)}  ")
             append(mp)
             if (request.lighting != LightingMode.OFF) append("  ·  ${request.lighting.title}")
             if (request.filter.id != FilterCatalog.DEFAULT_FILTER.id) append("  ·  ${request.filter.name}")
         }
-        val infoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#C7A84A")
-            textSize = barHeight * 0.25f
-            textAlign = Paint.Align.RIGHT
-            letterSpacing = 0.04f
-        }
-        // Shrink the details if a long name leaves too little room
-        val logo = if (request.watermark.showLogo) Watermark.loadImage(context) else null
-        val logoHeight = barHeight * 0.5f
-        val logoSpace = if (logo != null) Watermark.logoWidth(logo, logoHeight) + pad * 0.4f else 0f
-        val room = out.width - pad * 3 - logoSpace -
-            brandPaint.measureText(request.watermark.name.trim().ifEmpty { "LUMA VAULT" })
-        val needed = infoPaint.measureText(infoText)
-        if (needed > room && room > 0) infoPaint.textSize *= room / needed
-        canvas.drawText(infoText, out.width - pad, textY, infoPaint)
-        if (logo != null) {
-            // Just before the date and time, which lead the right-hand text
-            val x = out.width - pad - infoPaint.measureText(infoText) - logoSpace
-            Watermark.drawLogo(canvas, logo, x, textY - infoPaint.textSize * 0.33f, logoHeight)
-            logo.recycle()
-        }
-        return out
+        return Watermark.frame(context, source, request.watermark, details, Date())
     }
 
     private fun writeExifMetadata(file: File, request: ProcessRequest, width: Int, height: Int) {
@@ -682,39 +629,7 @@ class PhotoProcessor(private val context: Context) {
         height: Int,
         request: ProcessRequest,
     ): CapturedPhoto {
-        val resolver = context.contentResolver
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-            put(MediaStore.Images.Media.MIME_TYPE, if (fileName.endsWith(".heic")) "image/heic" else "image/jpeg")
-            put(MediaStore.Images.Media.WIDTH, width)
-            put(MediaStore.Images.Media.HEIGHT, height)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_DCIM}/LumaVault")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
-            }
-        }
-
-        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        } else {
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        }
-
-        val uri: Uri = resolver.insert(collection, values)
-            ?: throw IllegalStateException("Could not create MediaStore entry")
-
-        resolver.openOutputStream(uri)?.use { out ->
-            tempFile.inputStream().use { input ->
-                input.copyTo(out)
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val done = ContentValues().apply {
-                put(MediaStore.Images.Media.IS_PENDING, 0)
-            }
-            resolver.update(uri, done, null, null)
-        }
+        val uri = VaultStore.insert(context, tempFile, fileName, width, height)
 
         val mpValue = (width.toLong() * height.toLong()) / 1_000_000f
         val mpLabel = String.format(Locale.US, "%.1f MP", mpValue)

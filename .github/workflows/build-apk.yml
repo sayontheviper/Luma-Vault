@@ -56,4 +56,4 @@ jobs:
           gh release create "build-${{ github.run_number }}" luma-vault.apk \
             --target "$GITHUB_SHA" --latest \
             --title "Luma Vault build ${{ github.run_number }}" \
-            --notes "Update from inside the app: Settings, then Check for updates."
+            --notes-file RELEASE_NOTES.md

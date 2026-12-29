@@ -189,6 +189,12 @@ data class CameraUiState(
     val activeLens: HardwareLens? = null,
     val selectedCategory: FilterCategory = FilterCategory.CAMERA,
     val favoriteFilters: Set<String> = emptySet(),
+    /** Photos taken or edited with each filter; the usual ones are listed first. */
+    val filterUsage: Map<String, Int> = emptyMap(),
+    /** An edited copy is being written. */
+    val savingEdit: Boolean = false,
+    /** What the newer build on offer brings. */
+    val updateNotes: List<String> = emptyList(),
     val selectedFilter: CameraFilter = FilterCatalog.DEFAULT_FILTER,
     val filterIntensity: Float = 1f,
     val palette: ColorPalette = ColorPalette(),

@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -22,6 +27,7 @@ import com.example.ui.theme.SilverText
 fun UpdateDialog(
     build: Int,
     megabytes: Long,
+    notes: List<String>,
     state: UpdateState,
     onUpdate: () -> Unit,
     onLater: () -> Unit,
@@ -33,6 +39,15 @@ fun UpdateDialog(
         text = {
             Column {
                 Text("Build $build of Luma Vault is ready · $megabytes MB", color = SilverText)
+                if (notes.isNotEmpty()) {
+                    Text("What's new", modifier = Modifier.padding(top = 10.dp))
+                    Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+                        notes.forEach {
+                            Text("•  $it", style = MaterialTheme.typography.bodySmall, color = SilverText,
+                                modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+                }
                 // Progress and anything that went wrong
                 if (state.busy || state.action != UpdateAction.DOWNLOAD || state.message.startsWith("Couldn't")) {
                     Text(state.message, style = MaterialTheme.typography.bodySmall, color = SilverText)
