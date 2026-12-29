@@ -530,6 +530,7 @@ fun CameraScreen(
                 onSelectLens = viewModel::selectLens,
                 onSelectLighting = viewModel::selectLighting,
                 onStepLighting = viewModel::stepLighting,
+                onLightingStrength = viewModel::setLightingStrength,
                 onStepLens = viewModel::stepLens,
                 onToggleFilters = { viewModel.togglePanel(ActivePanel.FILTERS) },
                 onToggleStyles = { viewModel.togglePanel(ActivePanel.PALETTE) },

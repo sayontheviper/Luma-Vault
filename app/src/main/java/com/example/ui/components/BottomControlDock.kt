@@ -1,5 +1,23 @@
 package com.example.ui.components
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -71,6 +89,7 @@ fun BottomControlDock(
     onSelectLens: (HardwareLens) -> Unit,
     onSelectLighting: (LightingMode) -> Unit,
     onStepLighting: (Int) -> Unit,
+    onLightingStrength: (Float) -> Unit,
     onStepLens: (Int) -> Unit,
     onToggleFilters: () -> Unit,
     onToggleStyles: () -> Unit,
@@ -181,25 +200,74 @@ fun BottomControlDock(
             )
         }
 
-        // Row 2: photo and lighting modes (no video mode)
+        // How strong the chosen light is; slides open only while a light is on
+        AnimatedVisibility(
+            visible = uiState.lighting != LightingMode.OFF,
+            enter = expandVertically(spring(stiffness = 380f)) + fadeIn(),
+            exit = shrinkVertically(spring(stiffness = 380f)) + fadeOut(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .liquidGlass(shape = RoundedCornerShape(22.dp))
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Slider(
+                    value = uiState.lightingStrength,
+                    onValueChange = onLightingStrength,
+                    valueRange = 0f..1.5f,
+                    colors = SliderDefaults.colors(thumbColor = LumaGoldBright, activeTrackColor = LumaGold),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("lighting_strength")
+                        .semantics { contentDescription = "Light strength" },
+                )
+                Text(
+                    text = "${(uiState.lightingStrength * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LumaGoldBright,
+                    modifier = Modifier.width(40.dp),
+                )
+            }
+        }
+
+        // Row 2: photo and lighting modes (no video mode). A highlight glides to the chosen one.
+        val spots = remember { mutableStateMapOf<LightingMode, Pair<Float, Float>>() }
+        val spot = spots[uiState.lighting]
+        val glide = spring<Float>(dampingRatio = 0.78f, stiffness = 420f)
+        val pillX by animateFloatAsState(spot?.first ?: 0f, glide, label = "pillX")
+        val pillWidth by animateFloatAsState(spot?.second ?: 0f, glide, label = "pillWidth")
+        val pillColour = LumaGoldSoft
         Row(
             modifier = Modifier
                 .liquidGlass(shape = RoundedCornerShape(22.dp))
                 .swipeToStep(onStep = onStepLighting)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .drawBehind {
+                    if (pillWidth > 0f) {
+                        val height = 38.dp.toPx()
+                        drawRoundRect(
+                            color = pillColour,
+                            topLeft = Offset(pillX, (size.height - height) / 2f),
+                            size = Size(pillWidth, height),
+                            cornerRadius = CornerRadius(18.dp.toPx()),
+                        )
+                    }
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             LightingMode.entries.forEach { mode ->
                 val isSelected = mode == uiState.lighting
-                val fill by animateColorAsState(if (isSelected) LumaGoldSoft else Color.Transparent, label = "mode")
                 Box(
                     modifier = Modifier
+                        .onPlaced { spots[mode] = it.positionInParent().x to it.size.width.toFloat() }
                         .turnsWithRoom()
                         .minimumInteractiveComponentSize()
                         .heightIn(min = 38.dp)
                         .clip(RoundedCornerShape(18.dp))
-                        .background(fill)
                         .clickable(
                             role = Role.Tab,
                             onClick = { onSelectLighting(mode) },

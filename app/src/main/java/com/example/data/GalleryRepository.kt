@@ -1,5 +1,10 @@
 package com.example.data
 
+import java.io.File
+import androidx.core.content.FileProvider
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.content.ActivityNotFoundException
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -111,6 +116,42 @@ class GalleryRepository(private val context: Context) {
         context.startActivity(Intent.createChooser(intent, "Share Photo").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         })
+    }
+
+    /**
+     * Opens one app straight away with the photo, if it is installed. Returns false if none of
+     * [packages] is there. Call off the main thread: a HEIC photo is copied to JPEG first,
+     * which those apps are sure to read.
+     */
+    fun shareTo(uri: Uri, vararg packages: String): Boolean {
+        var photo = uri
+        var type = context.contentResolver.getType(uri) ?: "image/jpeg"
+        if (type == "image/heic" || type == "image/heif") {
+            runCatching {
+                val folder = File(context.cacheDir, "share").apply { mkdirs() }
+                val copy = File(folder, "luma_share.jpg")
+                val bitmap = context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }!!
+                copy.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
+                bitmap.recycle()
+                photo = FileProvider.getUriForFile(context, "${context.packageName}.updates", copy)
+                type = "image/jpeg"
+            }
+        }
+        for (name in packages) {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                setPackage(name)
+                this.type = type
+                putExtra(Intent.EXTRA_STREAM, photo)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(intent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+            }
+        }
+        return false
     }
 
     fun openExternal(uri: Uri) {

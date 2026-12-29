@@ -1,6 +1,28 @@
 package com.example.ui.screens
 
-import com.example.ui.components.swipeToStep
+import kotlin.math.abs
+import kotlinx.coroutines.flow.drop
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,11 +99,14 @@ fun GalleryScreen(
     onShare: (CapturedPhoto) -> Unit,
     onOpenExternal: (CapturedPhoto) -> Unit,
     onDelete: (CapturedPhoto) -> Unit,
-    onStepPhoto: (Int) -> Unit,
+    onShareInstagram: (CapturedPhoto) -> Unit,
+    onShareWhatsApp: (CapturedPhoto) -> Unit,
     onBackToCamera: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pendingDelete by remember { mutableStateOf<CapturedPhoto?>(null) }
+    // Kept here so that the grid is where it was left after looking at a photo
+    val gridState = rememberLazyGridState()
 
     BackHandler {
         if (selectedPhoto != null) onSelectPhoto(null) else onBackToCamera()
@@ -93,7 +118,19 @@ fun GalleryScreen(
             .background(ObsidianBlack)
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        if (selectedPhoto == null) {
+        AnimatedContent(
+            targetState = selectedPhoto,
+            // Moving between photos is the pager's job; this only animates opening and closing
+            contentKey = { it != null },
+            transitionSpec = {
+                val opening = targetState != null
+                (fadeIn(tween(220)) + scaleIn(
+                    spring(dampingRatio = 0.86f, stiffness = 320f), initialScale = if (opening) 0.86f else 1.05f,
+                )) togetherWith (fadeOut(tween(180)) + scaleOut(tween(220), targetScale = if (opening) 1.05f else 0.9f))
+            },
+            label = "viewer",
+        ) { shown ->
+        if (shown == null) {
             // Grid View
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(
@@ -173,6 +210,7 @@ fun GalleryScreen(
                     }
                 } else {
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Adaptive(minSize = 112.dp),
                         contentPadding = PaddingValues(12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -180,8 +218,19 @@ fun GalleryScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(photos, key = { it.uri.toString() }) { photo ->
+                            val touch = remember { MutableInteractionSource() }
+                            val pressed by touch.collectIsPressedAsState()
+                            val scale by animateFloatAsState(
+                                if (pressed) 0.93f else 1f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "press",
+                            )
                             Box(
                                 modifier = Modifier
+                                    // Neighbours glide into place when a photo is added or deleted
+                                    .animateItem()
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                    }
                                     .aspectRatio(0.85f)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(ObsidianElevated)
@@ -189,7 +238,7 @@ fun GalleryScreen(
                                         role = Role.Button,
                                         onClick = { onSelectPhoto(photo) },
                                         indication = ripple(color = LumaGoldBright),
-                                        interactionSource = null,
+                                        interactionSource = touch,
                                     )
                                     .testTag("vault_photo_${photo.displayName}"),
                             ) {
@@ -223,12 +272,53 @@ fun GalleryScreen(
         } else {
             // Full-screen Viewer
             Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = selectedPhoto.uri,
-                    contentDescription = selectedPhoto.displayName,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().swipeToStep(stepWidth = 64.dp, onStep = onStepPhoto),
-                )
+                val current by rememberUpdatedState(photos)
+                val pager = rememberPagerState(
+                    initialPage = photos.indexOfFirst { it.uri == shown.uri }.coerceAtLeast(0),
+                ) { current.size }
+                LaunchedEffect(pager) {
+                    snapshotFlow { pager.settledPage }.drop(1).collect { page ->
+                        current.getOrNull(page)?.let(onSelectPhoto)
+                    }
+                }
+                // The photo follows the finger, the next one coming up slightly smaller behind
+                HorizontalPager(
+                    state = pager,
+                    key = { photos.getOrNull(it)?.uri?.toString() ?: it },
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    photos.getOrNull(page)?.let { photo ->
+                        AsyncImage(
+                            model = photo.uri,
+                            contentDescription = photo.displayName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                val away = abs((pager.currentPage - page) + pager.currentPageOffsetFraction)
+                                    .coerceIn(0f, 1f)
+                                scaleX = 1f - 0.12f * away
+                                scaleY = 1f - 0.12f * away
+                                alpha = 1f - 0.5f * away
+                            },
+                        )
+                    }
+                }
+
+                // Quick sharing, under the right thumb
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    QuickShare("Story", "Share to Instagram story", Icons.Outlined.AddCircleOutline) {
+                        onShareInstagram(shown)
+                    }
+                    QuickShare("Status", "Share to WhatsApp status", Icons.AutoMirrored.Outlined.Chat) {
+                        onShareWhatsApp(shown)
+                    }
+                }
 
                 // Top Bar
                 Row(
@@ -260,7 +350,7 @@ fun GalleryScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            text = selectedPhoto.exifSummary,
+                            text = shown.exifSummary,
                             style = MaterialTheme.typography.labelSmall,
                             color = LumaGoldBright,
                         )
@@ -278,7 +368,7 @@ fun GalleryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
-                        onClick = { onShare(selectedPhoto) },
+                        onClick = { onShare(shown) },
                         modifier = Modifier
                             .testTag("viewer_share_button")
                             .semantics { contentDescription = "Share Photo" },
@@ -286,7 +376,7 @@ fun GalleryScreen(
                         Icon(Icons.Outlined.Share, contentDescription = null, tint = IvoryWhite)
                     }
                     IconButton(
-                        onClick = { onOpenExternal(selectedPhoto) },
+                        onClick = { onOpenExternal(shown) },
                         modifier = Modifier
                             .testTag("viewer_open_external_button")
                             .semantics { contentDescription = "Open in Photos" },
@@ -294,7 +384,7 @@ fun GalleryScreen(
                         Icon(Icons.Outlined.OpenInNew, contentDescription = null, tint = IvoryWhite)
                     }
                     IconButton(
-                        onClick = { pendingDelete = selectedPhoto },
+                        onClick = { pendingDelete = shown },
                         modifier = Modifier
                             .testTag("viewer_delete_button")
                             .semantics { contentDescription = "Delete Photo" },
@@ -303,6 +393,7 @@ fun GalleryScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -332,5 +423,34 @@ fun GalleryScreen(
                 }
             },
         )
+    }
+}
+
+/** A round one-tap share button with its name under it. */
+@Composable
+private fun QuickShare(label: String, description: String, icon: ImageVector, onClick: () -> Unit) {
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) 0.86f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "share",
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clickable(interactionSource = touch, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description },
+    ) {
+        Box(
+            modifier = Modifier.size(52.dp).liquidGlass(shape = CircleShape, dense = true),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = LumaGoldBright)
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = IvoryWhite)
     }
 }
