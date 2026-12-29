@@ -59,7 +59,8 @@ import kotlin.coroutines.resumeWithException
  * Always On torch, exposure compensation, and tap-to-focus.
  */
 class CameraEngine(private val context: Context) {
-    private val modest by lazy { DeviceTier.isModest(context) }
+    // Read each time, as it can be changed in Settings
+    private val economy get() = DeviceTier.economy(context)
 
     private companion object {
         const val PREVIEW_MAX_EXPOSURE_NANOS = 66_666_666L // 1/15 s
@@ -227,8 +228,8 @@ class CameraEngine(private val context: Context) {
                 ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                     .apply {
-                        // Fewer preview pixels to move on a modest phone; photos are unaffected
-                        if (modest) {
+                        // Fewer preview pixels to move in economy mode; photos are unaffected
+                        if (economy) {
                             setResolutionStrategy(
                                 ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
                             )
@@ -355,7 +356,7 @@ class CameraEngine(private val context: Context) {
         return runCatching {
             val ranges = cameraManager?.getCameraCharacteristics(id)
                 ?.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-            if (modest) {
+            if (economy) {
                 // An even 30, which shows each frame for exactly two refreshes of a 60 Hz screen
                 ranges?.filter { it.upper == 30 && it.lower <= 24 }?.maxByOrNull { it.lower }
             } else {

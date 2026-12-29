@@ -82,6 +82,7 @@ fun SettingsSheet(
     onSetSounds: (Boolean) -> Unit,
     onSetVolumeShutter: (Boolean) -> Unit,
     onSetBurstDetail: (Boolean) -> Unit,
+    onSetEconomy: (Boolean) -> Unit,
     onUpdate: () -> Unit,
     onSetAccent: (AccentTheme) -> Unit,
     onStepAccent: (Int) -> Unit,
@@ -325,8 +326,15 @@ fun SettingsSheet(
             )
 
             SettingsSwitchTile(
+                title = "Economy Mode",
+                subtitle = "For slower phones: lighter 60 Hz viewfinder, faster zoom shots with slightly less detail",
+                checked = uiState.economyMode,
+                testTag = "settings_economy_switch",
+                onCheckedChange = onSetEconomy,
+            )
+            SettingsSwitchTile(
                 title = "Burst Detail (2×)",
-                subtitle = "Merges 2 frames for finer detail. Slower; hold still while shooting",
+                subtitle = "Merges several frames for finer detail. Slower; hold still while shooting",
                 checked = uiState.burstDetail,
                 testTag = "settings_burst_switch",
                 onCheckedChange = onSetBurstDetail,
