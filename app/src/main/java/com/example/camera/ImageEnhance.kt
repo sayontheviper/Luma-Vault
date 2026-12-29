@@ -55,8 +55,8 @@ object ImageEnhance {
     }
 
     /**
-     * Sharpens one row from the luma of itself and its neighbours. Tiny differences are treated
-     * as noise and softened, real edges are boosted, and the boost is limited to avoid halos.
+     * Sharpens one row from the luma of itself and its neighbours. Tiny differences are left as
+     * shot so fine texture survives, real edges are boosted, and the boost is limited to avoid halos.
      */
     fun sharpenRow(
         prev: IntArray, cur: IntArray, next: IntArray,
@@ -70,7 +70,7 @@ object ImageEnhance {
                 2 * cur[l] + 4 * cur[x] + 2 * cur[r] +
                 next[l] + 2 * next[x] + next[r]) / 16f
             val detail = cur[x] - blur
-            val delta = if (abs(detail) < 3f) -0.4f * detail else (amount * detail).coerceIn(-22f, 22f)
+            val delta = if (abs(detail) < 3f) 0f else (amount * detail).coerceIn(-22f, 22f)
             val d = delta.toInt()
             val c = src[srcOffset + x]
             out[outOffset + x] = (0xFF shl 24) or

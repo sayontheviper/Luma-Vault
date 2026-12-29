@@ -256,7 +256,7 @@ class CameraEngine(private val context: Context) {
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
             .setResolutionSelector(resolutionSelector)
             .setTargetRotation(displayRotation)
-            .setJpegQuality(96)
+            .setJpegQuality(100)
             .setFlashMode(toCameraXFlashMode(flashMode))
 
         // Apply optical quality defaults

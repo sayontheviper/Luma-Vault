@@ -240,7 +240,7 @@ class PhotoProcessor(private val context: Context) {
             val fileName = if (heic != null) "LV_$timestamp.heic" else "LV_$timestamp.jpg"
             val processedTemp = heic ?: File.createTempFile("luma_out_", ".jpg", context.cacheDir).also { file ->
                 FileOutputStream(file).use { out ->
-                    working.compress(Bitmap.CompressFormat.JPEG, 94, out)
+                    working.compress(Bitmap.CompressFormat.JPEG, 98, out)
                 }
                 writeExifMetadata(file, request, finalWidth, finalHeight)
             }

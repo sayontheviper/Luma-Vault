@@ -314,6 +314,15 @@ object SuperRes {
         dstW: Int,
         dstH: Int,
         write: (pixels: IntArray, top: Int, rows: Int) -> Unit,
+    ) = merge(frames, dstW, dstH, 64, write)
+
+    /** As above, working [stripRows] output rows at a time; the result must not depend on it. */
+    fun merge(
+        frames: List<Frame>,
+        dstW: Int,
+        dstH: Int,
+        stripRows: Int,
+        write: (pixels: IntArray, top: Int, rows: Int) -> Unit,
     ) {
         val reference = frames[0]
         val srcW = reference.width
@@ -322,7 +331,6 @@ object SuperRes {
         val motions = frames.drop(1).map { align(reference, it, small, shrink(it)) }
         val scaleX = dstW.toFloat() / srcW
         val scaleY = dstH.toFloat() / srcH
-        val stripRows = 64
 
         // Each thread holds tens of megabytes of working rows
         val threads = (Runtime.getRuntime().maxMemory() / 2 / (48L shl 20)).toInt()
@@ -403,10 +411,11 @@ object SuperRes {
 
                 // Where each pixel falls never changes between passes, so work it out once.
                 // Back: frame pixel to estimate. Onto: estimate pixel to the frame's error rows.
-                val lowSize = refPixels.size
+                // A moved frame shows this strip on other rows than the reference does, so its
+                // errors are kept for its own rows [errorTop, errorTop + errorRows).
                 val highSize = dstW * height
                 class Map(
-                    val view: View?,
+                    val view: View?, val errorTop: Int, val errorRows: Int,
                     val backX: FloatArray, val backY: FloatArray,
                     val ontoX: FloatArray, val ontoY: FloatArray, val trust: FloatArray,
                 )
@@ -414,16 +423,22 @@ object SuperRes {
                 val px = FloatArray(dstW) { (it + 0.5f) / scaleX - 0.5f }
                 val lowXs = FloatArray(srcW) { it.toFloat() }
                 val maps = (listOf<View?>(null) + views).map { view ->
+                    val errorTop = view?.top ?: refTop
+                    val errorRows = view?.pixels?.height ?: (refEnd - refTop)
+                    val lowSize = srcW * errorRows
                     val backX = FloatArray(lowSize)
                     val backY = FloatArray(lowSize)
                     if (view != null) {
-                        for (row in 0 until refEnd - refTop) {
-                            view.motion.row(lowXs, (row + refTop).toFloat(), backX, backY, row * srcW)
+                        for (row in 0 until errorRows) {
+                            // Motion is measured at reference positions, so step back to there first
+                            val y = (row + errorTop).toFloat()
+                            val there = y - view.motion.y(srcW / 2f, y)
+                            view.motion.row(lowXs, there, backX, backY, row * srcW)
                         }
                     }
                     for (i in 0 until lowSize) {
                         val ux = (i % srcW) - backX[i]
-                        val uy = (i / srcW + refTop) - backY[i]
+                        val uy = (i / srcW + errorTop) - backY[i]
                         backX[i] = (ux + 0.5f) * scaleX - 0.5f
                         backY[i] = (uy + 0.5f) * scaleY - 0.5f - from
                     }
@@ -437,16 +452,16 @@ object SuperRes {
                         for (x in 0 until dstW) {
                             val i = start + x
                             ontoX[i] += px[x]
-                            ontoY[i] += y - refTop
+                            ontoY[i] += y - errorTop
                             trust[i] = view?.trust?.sample(px[x], y - refTop) ?: 1f
                         }
                     }
-                    Map(view, backX, backY, ontoX, ontoY, trust)
+                    Map(view, errorTop, errorRows, backX, backY, ontoX, ontoY, trust)
                 }
 
                 val correction = FloatArray(highSize)
                 val weight = FloatArray(highSize)
-                val residual = FloatArray(lowSize)
+                val residual = FloatArray(srcW * maps.maxOf { it.errorRows })
                 // Half a frame pixel, in estimate pixels
                 val stepX = scaleX / 4f
                 val stepY = scaleY / 4f
@@ -457,16 +472,16 @@ object SuperRes {
                     for (map in maps) {
                         val view = map.view
                         // What this frame would look like if the estimate were right, against what it saw
-                        for (i in 0 until lowSize) {
+                        for (i in 0 until srcW * map.errorRows) {
                             val x = map.backX[i]
                             val y = map.backY[i]
                             val sim = estimate.sample(x - stepX, y - stepY) + estimate.sample(x + stepX, y - stepY) +
                                 estimate.sample(x - stepX, y + stepY) + estimate.sample(x + stepX, y + stepY)
                             val seen = if (view == null) refLuma.data[i]
-                            else view.pixels.sample((i % srcW).toFloat(), (i / srcW + refTop - view.top).toFloat())
+                            else view.pixels.data[i]
                             residual[i] = seen - sim / 4f
                         }
-                        val error = Plane(srcW, refEnd - refTop, residual)
+                        val error = Plane(srcW, map.errorRows, residual)
                         for (i in 0 until highSize) {
                             val trust = map.trust[i]
                             if (trust <= 0f) continue
