@@ -227,14 +227,6 @@ class CameraEngine(private val context: Context) {
             .setResolutionSelector(
                 ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-                    .apply {
-                        // Fewer preview pixels to move in economy mode; photos are unaffected
-                        if (economy) {
-                            setResolutionStrategy(
-                                ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)
-                            )
-                        }
-                    }
                     .build()
             )
             .setTargetRotation(displayRotation)
