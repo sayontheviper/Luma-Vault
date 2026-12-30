@@ -1,7 +1,6 @@
-What's new (the app shows the lines starting with "- " in its update message; rewrite them for each release):
-
-- Fixed: the photo shrinking into a corner of Polaroid frames, and in crop and rotate
-- Adjust the width of Polaroid borders
-- New iOS-style editor with liquid glass controls, sliders and smooth animations
+What's new (the app shows the lines starting with "- Smoother sliders and a live preview that keeps up while you edit
+- Edits now save in the background, so there is no waiting
+- Choose to save a copy or overwrite the original
+- The vault opens in 5 columns and remembers the size you pinch to
 
 Update from inside the app: Settings, then Check for updates.

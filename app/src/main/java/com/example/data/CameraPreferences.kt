@@ -44,6 +44,7 @@ data class StoredCameraPrefs(
     val volumeShutter: Boolean = true,
     val burstDetail: Boolean = false,
     val accent: AccentTheme = AccentTheme.GOLD,
+    val vaultColumns: Int = 5,
     val favoriteFilters: Set<String> = emptySet(),
     val filterUsage: Map<String, Int> = emptyMap(),
 )
@@ -77,6 +78,7 @@ class CameraPreferences(private val context: Context) {
         val SOUNDS = booleanPreferencesKey("enable_sounds")
         val BURST_DETAIL = booleanPreferencesKey("extra_detail")
         val VOLUME_SHUTTER = booleanPreferencesKey("volume_shutter")
+        val VAULT_COLUMNS = intPreferencesKey("vault_columns")
     }
 
     val prefsFlow: Flow<StoredCameraPrefs> = context.lumaDataStore.data.map { prefs ->
@@ -126,9 +128,14 @@ class CameraPreferences(private val context: Context) {
             volumeShutter = prefs[Keys.VOLUME_SHUTTER] ?: true,
             burstDetail = prefs[Keys.BURST_DETAIL] ?: false,
             favoriteFilters = prefs[Keys.FAVORITES] ?: emptySet(),
+            vaultColumns = (prefs[Keys.VAULT_COLUMNS] ?: 5).coerceIn(2, 7),
             filterUsage = FilterUsage.decode(prefs[Keys.FILTER_USAGE] ?: ""),
             accent = AccentTheme.entries.firstOrNull { it.name == prefs[Keys.ACCENT] } ?: AccentTheme.GOLD,
         )
+    }
+
+    suspend fun setVaultColumns(columns: Int) {
+        context.lumaDataStore.edit { it[Keys.VAULT_COLUMNS] = columns }
     }
 
     suspend fun setFavoriteFilters(ids: Set<String>) {

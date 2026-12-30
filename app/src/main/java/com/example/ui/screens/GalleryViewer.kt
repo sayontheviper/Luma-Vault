@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.photoRequest
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,12 +44,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.model.CapturedPhoto
 import kotlin.math.abs
 import kotlin.math.min
@@ -150,7 +149,7 @@ internal fun ZoomablePhoto(
             translationY = shift.value.y
         }
         AsyncImage(
-            model = photo.uri,
+            model = photoRequest(photo.uri),
             contentDescription = photo.displayName,
             contentScale = ContentScale.Fit,
             onSuccess = {
@@ -164,10 +163,7 @@ internal fun ZoomablePhoto(
         // Zoomed in, a sharper copy loads over the screen-sized one. Capped, as very large
         // pictures cannot be drawn.
         if (zoomed) {
-            val context = LocalContext.current
-            val detailed = remember(photo.uri) {
-                ImageRequest.Builder(context).data(photo.uri).size(4096, 4096).build()
-            }
+            val detailed = photoRequest(photo.uri, 4096)
             AsyncImage(model = detailed, contentDescription = null, contentScale = ContentScale.Fit, modifier = look)
         }
     }
@@ -216,7 +212,7 @@ internal fun Filmstrip(photos: List<CapturedPhoto>, pager: PagerState, modifier:
                 val chosen = index == pager.currentPage
                 val grow by animateFloatAsState(if (chosen) 1.22f else 1f, spring(stiffness = 500f), label = "thumb")
                 AsyncImage(
-                    model = photo.uri,
+                    model = photoRequest(photo.uri),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

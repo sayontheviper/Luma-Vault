@@ -103,9 +103,14 @@ class PhotoEditor(private val context: Context) {
      * Applies [recipe] to [source], which may be changed. Cropping and frames make new bitmaps,
      * so use the one returned; [source] is left for the caller to recycle.
      */
-    fun render(source: Bitmap, recipe: EditRecipe, photo: CapturedPhoto): Bitmap {
+    fun render(
+        source: Bitmap,
+        recipe: EditRecipe,
+        photo: CapturedPhoto,
+        threads: Int = Int.MAX_VALUE,
+    ): Bitmap {
         val shaped = shape(source, recipe.geometry)
-        val marked = adjust(shaped, recipe, photo)
+        val marked = adjust(shaped, recipe, photo, threads)
         val polaroid = recipe.polaroid
         val framed = if (polaroid != null) PolaroidFrame.add(context, marked, polaroid) else marked
         if (marked !== shaped && marked !== framed) marked.recycle()
@@ -114,18 +119,23 @@ class PhotoEditor(private val context: Context) {
     }
 
     /** Sliders, filter and watermark, in place except for the watermark's frame style. */
-    private fun adjust(bitmap: Bitmap, recipe: EditRecipe, photo: CapturedPhoto): Bitmap {
+    private fun adjust(bitmap: Bitmap, recipe: EditRecipe, photo: CapturedPhoto, threads: Int): Bitmap {
         val width = bitmap.width
         val height = bitmap.height
+        // Only texture, clarity and dehaze look around them; skip the small copy otherwise
+        val values = recipe.values
+        val around = values.texture != 0 || values.clarity != 0 || values.dehaze != 0
         val shrink = min(1f, SMALL_SIDE.toFloat() / max(width, height))
-        val smallWidth = max(1, (width * shrink).roundToInt())
-        val smallHeight = max(1, (height * shrink).roundToInt())
+        val smallWidth = if (around) max(1, (width * shrink).roundToInt()) else 1
+        val smallHeight = if (around) max(1, (height * shrink).roundToInt()) else 1
         val small = IntArray(smallWidth * smallHeight)
-        val copy = Bitmap.createScaledBitmap(bitmap, smallWidth, smallHeight, true)
-        copy.getPixels(small, 0, smallWidth, 0, 0, smallWidth, smallHeight)
-        if (copy !== bitmap) copy.recycle()
+        if (around) {
+            val copy = Bitmap.createScaledBitmap(bitmap, smallWidth, smallHeight, true)
+            copy.getPixels(small, 0, smallWidth, 0, 0, smallWidth, smallHeight)
+            if (copy !== bitmap) copy.recycle()
+        }
 
-        val edit = PhotoEdit(recipe.values, small, smallWidth, smallHeight, width, height)
+        val edit = PhotoEdit(values, small, smallWidth, smallHeight, width, height)
         val filter = recipe.filter
         val engine = if (filter.id != FilterCatalog.DEFAULT_FILTER.id && recipe.intensity > 0.01f) {
             PresetLuts.engine(context, filter, width, height, recipe.intensity)
@@ -142,7 +152,7 @@ class PhotoEditor(private val context: Context) {
                     borders[y] = IntArray(width).also { bitmap.getPixels(it, 0, width, 0, y, width, 1) }
                 }
             }
-            Parallel.strips(height, stripRows) {
+            Parallel.strips(height, stripRows, threads) {
                 val src = IntArray(width * (stripRows + 2))
                 val out = IntArray(width * stripRows)
                 val process = { top: Int, rows: Int ->
@@ -171,33 +181,46 @@ class PhotoEditor(private val context: Context) {
         return Watermark.frame(context, bitmap, config, details, time)
     }
 
-    /** Full-size edit, written as a new file. The photo edited is not touched. */
-    suspend fun save(photo: CapturedPhoto, recipe: EditRecipe, heic: Boolean) = withContext(Dispatchers.Default) {
-        var bitmap = load(photo, MAX_PIXELS)
-        val edited = render(bitmap, recipe, photo)
-        if (edited !== bitmap) bitmap.recycle()
-        bitmap = edited
+    /**
+     * Full-size edit, saved as a new photo, or over the one edited when [overwrite] is set.
+     * Returns whether the original was replaced: a photo Android won't let this app change
+     * (one left from an earlier install) is saved as a copy instead.
+     */
+    suspend fun save(photo: CapturedPhoto, recipe: EditRecipe, heic: Boolean, overwrite: Boolean): Boolean =
+        withContext(Dispatchers.Default) {
+            var bitmap = load(photo, MAX_PIXELS)
+            val edited = render(bitmap, recipe, photo)
+            if (edited !== bitmap) bitmap.recycle()
+            bitmap = edited
 
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
-        var file: File? = null
-        try {
-            if (heic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && HeifEncoder.isSupported) {
-                val target = File.createTempFile("luma_edit_", ".heic", context.cacheDir)
-                runCatching { HeifEncoder.encode(bitmap, target) { copyExif(photo, it) } }
-                    .onSuccess { file = target }
-                    .onFailure { target.delete() }
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+            // A file written over keeps its own format
+            val wantHeic = if (overwrite) photo.displayName.endsWith(".heic", ignoreCase = true) else heic
+            var file: File? = null
+            try {
+                if (wantHeic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && HeifEncoder.isSupported) {
+                    val target = File.createTempFile("luma_edit_", ".heic", context.cacheDir)
+                    runCatching { HeifEncoder.encode(bitmap, target) { copyExif(photo, it) } }
+                        .onSuccess { file = target }
+                        .onFailure { target.delete() }
+                }
+                val written = file ?: File.createTempFile("luma_edit_", ".jpg", context.cacheDir).also { jpeg ->
+                    file = jpeg
+                    jpeg.outputStream().buffered(1 shl 16).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
+                    copyExif(photo, jpeg)
+                }
+                val sameKind = written.extension == "heic" == photo.displayName.endsWith(".heic", ignoreCase = true)
+                if (overwrite && sameKind && VaultStore.replace(context, photo.uri, written, bitmap.width, bitmap.height)) {
+                    true
+                } else {
+                    VaultStore.insert(context, written, "LV_${stamp}_edit.${written.extension}", bitmap.width, bitmap.height)
+                    false
+                }
+            } finally {
+                file?.delete()
+                bitmap.recycle()
             }
-            val written = file ?: File.createTempFile("luma_edit_", ".jpg", context.cacheDir).also { jpeg ->
-                file = jpeg
-                jpeg.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
-                copyExif(photo, jpeg)
-            }
-            VaultStore.insert(context, written, "LV_${stamp}_edit.${written.extension}", bitmap.width, bitmap.height)
-        } finally {
-            file?.delete()
-            bitmap.recycle()
         }
-    }
 
     /** Keeps the shooting details, so searching by lens still finds the copy. */
     private fun copyExif(photo: CapturedPhoto, target: File) {

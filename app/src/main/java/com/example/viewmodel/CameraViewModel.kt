@@ -1,5 +1,7 @@
 package com.example.viewmodel
 
+import android.graphics.Bitmap
+import com.example.data.PhotoVersions
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import android.widget.Toast
@@ -114,6 +116,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     mirrorFrontPhotos = prefs.mirrorFrontPhotos,
                     palette = prefs.palette,
                     favoriteFilters = prefs.favoriteFilters,
+                    vaultColumns = prefs.vaultColumns,
                     filterUsage = prefs.filterUsage,
                     aspectRatio = prefs.aspectRatio,
                     resolutionMode = prefs.resolutionMode,
@@ -886,27 +889,41 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
     private val editor = PhotoEditor(appContext)
 
-    /** Writes the edit as a new photo; the one edited is left as it is. */
-    fun saveEdit(photo: CapturedPhoto, recipe: EditRecipe, onSaved: () -> Unit) {
-        if (_uiState.value.savingEdit) return
-        _uiState.update { it.copy(savingEdit = true) }
-        viewModelScope.launch {
-            val message = try {
-                editor.save(photo, recipe, _uiState.value.saveHeic)
-                countFilter(recipe.filter)
-                refreshGallery()
-                onSaved()
-                "Saved as a new photo"
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                "Couldn't save: ${e.localizedMessage ?: "error"}"
-            } catch (_: OutOfMemoryError) {
-                "Not enough memory to save this edit"
+    /** Saves an edit in the background, so there is nothing to wait for. */
+    fun saveEdit(photo: CapturedPhoto, recipe: EditRecipe, look: Bitmap?, overwrite: Boolean) {
+        val heic = _uiState.value.saveHeic
+        Toast.makeText(appContext, "Saving in the background…", Toast.LENGTH_SHORT).show()
+        ProcessingQueue.edit(
+            appContext,
+            look,
+            save = { editor.save(photo, recipe, heic, overwrite) },
+        ) { result ->
+            withContext(Dispatchers.Main) {
+                val message = result.fold(
+                    onSuccess = { replaced ->
+                        if (replaced) PhotoVersions.changed(photo.uri)
+                        countFilter(recipe.filter)
+                        refreshGallery()
+                        when {
+                            replaced -> "Original updated"
+                            overwrite -> "Couldn't overwrite this one, saved a copy"
+                            else -> "Saved as a new photo"
+                        }
+                    },
+                    onFailure = { e ->
+                        if (e is OutOfMemoryError) "Not enough memory to save this edit"
+                        else "Couldn't save: ${e.localizedMessage ?: "error"}"
+                    },
+                )
+                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
             }
-            _uiState.update { it.copy(savingEdit = false) }
-            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    fun setVaultColumns(columns: Int) {
+        if (columns == _uiState.value.vaultColumns) return
+        _uiState.update { it.copy(vaultColumns = columns) }
+        viewModelScope.launch { preferences.setVaultColumns(columns) }
     }
 
     fun openProcessing(id: Long?) {

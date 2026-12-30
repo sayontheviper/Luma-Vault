@@ -175,19 +175,19 @@ class MainActivity : ComponentActivity() {
                             onShareWhatsApp = { viewModel.shareToWhatsApp(it.uri) },
                             onDelete = viewModel::deletePhoto,
                             onBackToCamera = viewModel::closeGallery,
+                            savedColumns = uiState.vaultColumns,
+                            onColumnsChange = viewModel::setVaultColumns,
                             editor = { photo, close ->
                                 PhotoEditorScreen(
                                     photo = photo,
                                     favorites = uiState.favoriteFilters,
                                     usage = uiState.filterUsage,
                                     watermark = uiState.watermark,
-                                    saving = uiState.savingEdit,
-                                    onSave = { recipe ->
-                                        viewModel.saveEdit(photo, recipe) {
-                                            close()
-                                            // Back to the grid, where the new copy is first
-                                            viewModel.selectGalleryPhoto(null)
-                                        }
+                                    onSave = { recipe, look, overwrite ->
+                                        viewModel.saveEdit(photo, recipe, look, overwrite)
+                                        close()
+                                        // Back to the grid, where the save shows first
+                                        viewModel.selectGalleryPhoto(null)
                                     },
                                     onClose = close,
                                 )

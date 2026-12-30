@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.ui.components.photoRequest
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Close
@@ -11,7 +12,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.AnimatedVisibility
 import com.example.ui.components.ProcessingPreview
 import com.example.camera.ProcessingQueue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -129,6 +129,8 @@ fun GalleryScreen(
     onShareInstagram: (CapturedPhoto) -> Unit,
     onShareWhatsApp: (CapturedPhoto) -> Unit,
     onBackToCamera: () -> Unit,
+    savedColumns: Int,
+    onColumnsChange: (Int) -> Unit,
     editor: @Composable (CapturedPhoto, close: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -137,7 +139,9 @@ fun GalleryScreen(
     // Kept here so that the grid is where it was left after looking at a photo
     val gridState = rememberLazyGridState()
     // Thumbnails across the grid, changed by pinching
-    var columns by rememberSaveable { mutableIntStateOf(3) }
+    var columns by remember { mutableIntStateOf(savedColumns) }
+    LaunchedEffect(savedColumns) { columns = savedColumns }
+    val keepColumns by rememberUpdatedState(onColumnsChange)
 
     // Search by date and lens
     var searching by remember { mutableStateOf(false) }
@@ -350,6 +354,7 @@ fun GalleryScreen(
                                             event.changes.forEach { it.consume() }
                                         }
                                     } while (event.changes.any { it.pressed })
+                                    if (two) keepColumns(columns)
                                 }
                             },
                     ) {
@@ -392,7 +397,7 @@ fun GalleryScreen(
                                     .testTag("vault_photo_${photo.displayName}"),
                             ) {
                                 AsyncImage(
-                                    model = photo.uri,
+                                    model = photoRequest(photo.uri),
                                     contentDescription = photo.displayName,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
