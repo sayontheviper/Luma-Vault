@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.outlined.RotateRight
+import androidx.compose.material.icons.outlined.Flip
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.testTag
+import com.example.model.GridOverlayStyle
+import com.example.ui.components.turnsWithPhone
 import kotlin.math.roundToInt
 import com.example.ui.components.turnsWithRoom
 import androidx.compose.runtime.derivedStateOf
@@ -333,6 +341,8 @@ fun CameraScreen(
                 aspectRatio = uiState.aspectRatio,
                 gridStyle = uiState.gridStyle,
                 guideOrientation = uiState.guideOrientation,
+                spiral = uiState.spiral,
+                phoneTurns = (((turn / 90f).roundToInt() % 4) + 4) % 4,
                 showHorizonLevel = uiState.showHorizonLevel,
                 rollAngle = { roll.value },
                 focusX = uiState.focusPointX,
@@ -409,6 +419,19 @@ fun CameraScreen(
                     }
                 }
 
+                // Small switches for the spiral, in a corner of the picture
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = uiState.gridStyle == GridOverlayStyle.SPIRAL,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.BottomStart).padding(14.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SpiralSwitch(Icons.Outlined.RotateRight, "Turn spiral", "spiral_turn", viewModel::turnSpiral)
+                        SpiralSwitch(Icons.Outlined.Flip, "Switch spiral direction", "spiral_direction", viewModel::mirrorSpiral)
+                    }
+                }
+
                 androidx.compose.animation.AnimatedVisibility(
                     visible = uiState.showFocusReticle && uiState.exposureRangeMax > uiState.exposureRangeMin,
                     enter = fadeIn(),
@@ -471,6 +494,7 @@ fun CameraScreen(
                         aspectRatio = uiState.aspectRatio,
                         gridStyle = uiState.gridStyle,
                         guideOrientation = uiState.guideOrientation,
+                        spiral = uiState.spiral,
                         showHorizonLevel = uiState.showHorizonLevel,
                         onSelectAspectRatio = viewModel::setAspectRatio,
                         onSelectGridStyle = viewModel::setGridStyle,
@@ -569,3 +593,17 @@ private fun Modifier.keepTaps() = pointerInput(Unit) { detectTapGestures { } }
 
 /** Width over height of the camera frame with the phone upright. */
 private const val SENSOR_SHAPE = 3f / 4f
+
+@Composable
+private fun SpiralSwitch(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    Box(modifier = Modifier.liquidGlass(shape = CircleShape)) {
+        IconButton(onClick = onClick, modifier = Modifier.size(42.dp).testTag(tag)) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = LumaGoldBright,
+                modifier = Modifier.size(20.dp).turnsWithPhone(),
+            )
+        }
+    }
+}

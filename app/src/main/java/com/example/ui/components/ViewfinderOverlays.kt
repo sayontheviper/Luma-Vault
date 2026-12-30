@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.dp
 import com.example.model.AspectRatioOption
 import com.example.model.GridOverlayStyle
+import com.example.model.SpiralGuide
 import com.example.ui.theme.LumaGold
 import com.example.ui.theme.LumaGoldBright
 import com.example.ui.theme.ObsidianBlack
@@ -67,6 +68,9 @@ fun ViewfinderOverlays(
     aspectRatio: AspectRatioOption,
     gridStyle: GridOverlayStyle,
     guideOrientation: Int,
+    spiral: SpiralGuide,
+    /** Quarter turns the phone is held at, so the spiral stays put as the holder sees it. */
+    phoneTurns: Int,
     showHorizonLevel: Boolean,
     rollAngle: () -> Float,
     focusX: Float,
@@ -114,6 +118,8 @@ fun ViewfinderOverlays(
             frame = frame,
             style = gridStyle,
             orientation = guideOrientation,
+            spiral = spiral,
+            phoneTurns = phoneTurns,
             lineColor = Color.White.copy(alpha = 0.30f),
             accentColor = LumaGoldBright.copy(alpha = 0.68f),
             strokePx = 0.9.dp.toPx(),
@@ -188,6 +194,8 @@ fun DrawScope.drawCompositionGuide(
     strokePx: Float,
     accentStrokePx: Float,
     dotRadius: Float,
+    spiral: SpiralGuide = SpiralGuide(),
+    phoneTurns: Int = 0,
 ) {
     when (style) {
         GridOverlayStyle.OFF -> Unit
@@ -256,17 +264,21 @@ fun DrawScope.drawCompositionGuide(
         }
 
         GridOverlayStyle.SPIRAL -> {
-            val flipX = orientation == 2 || orientation == 3
-            val flipY = orientation == 1 || orientation == 2
+            // Drawn upright in a box that fills the frame again once it has been turned
+            val across = (phoneTurns + spiral.turns) % 2 != 0
+            val width = if (across) frame.height else frame.width
+            val height = if (across) frame.width else frame.height
+            val upright = Rect(
+                offset = Offset(frame.center.x - width / 2f, frame.center.y - height / 2f),
+                size = Size(width, height),
+            )
             withTransform({
-                scale(
-                    scaleX = if (flipX) -1f else 1f,
-                    scaleY = if (flipY) -1f else 1f,
-                    pivot = frame.center,
-                )
+                rotate(phoneTurns * 90f, pivot = frame.center)
+                scale(scaleX = if (spiral.mirrored) -1f else 1f, scaleY = 1f, pivot = frame.center)
+                rotate(spiral.turns * 90f, pivot = frame.center)
             }) {
                 drawGoldenSpiral(
-                    frame = frame,
+                    frame = upright,
                     subdivisionColor = lineColor.copy(alpha = lineColor.alpha * 0.72f),
                     spiralColor = accentColor,
                     subStroke = strokePx * 0.85f,

@@ -3,6 +3,7 @@ package com.example
 import com.example.camera.EditValues
 import com.example.camera.PhotoEdit
 import com.example.model.FilterUsage
+import com.example.model.SpiralGuide
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -87,5 +88,15 @@ class EditTest {
         assertEquals(listOf("c", "b", "a", "d"), FilterUsage.sorted(listOf("a", "b", "c", "d"), usage) { it })
         assertEquals(usage, FilterUsage.decode(FilterUsage.encode(usage)))
         assertEquals(emptyMap<String, Int>(), FilterUsage.decode(""))
+    }
+
+    @Test
+    fun spiralSettingsCycleAndSurviveSaving() {
+        var spiral = SpiralGuide()
+        repeat(4) { spiral = spiral.turned() }
+        assertEquals(SpiralGuide(), spiral)
+        val other = SpiralGuide().turned().otherWay()
+        assertEquals(other, SpiralGuide.decode(other.encode()))
+        assertEquals(SpiralGuide(), SpiralGuide.decode(null) ?: SpiralGuide.fromOldOrientation(0))
     }
 }

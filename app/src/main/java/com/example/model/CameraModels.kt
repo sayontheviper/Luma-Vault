@@ -157,7 +157,8 @@ data class CameraUiState(
     val processingProfile: PhotoProcessingProfile = PhotoProcessingProfile.CRISP_25MP,
     val flashMode: FlashModeOption = FlashModeOption.OFF,
     val gridStyle: GridOverlayStyle = GridOverlayStyle.THIRDS,
-    val guideOrientation: Int = 0, // 0..3 quadrant rotation/flip for Spiral & Triangle guides
+    val guideOrientation: Int = 0, // 0..3, mirrors the Triangle guide
+    val spiral: SpiralGuide = SpiralGuide(),
     val showHorizonLevel: Boolean = true,
     val captureMegapixels: Float = 0f,
     val addWatermark: Boolean = false,

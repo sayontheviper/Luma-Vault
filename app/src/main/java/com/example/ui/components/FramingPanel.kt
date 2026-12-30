@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.AspectRatioOption
 import com.example.model.GridOverlayStyle
+import com.example.model.SpiralGuide
 import com.example.ui.theme.GlassBorderSubtle
 import com.example.ui.theme.IvoryWhite
 import com.example.ui.theme.LumaGold
@@ -66,6 +67,7 @@ fun FramingPanel(
     aspectRatio: AspectRatioOption,
     gridStyle: GridOverlayStyle,
     guideOrientation: Int,
+    spiral: SpiralGuide,
     showHorizonLevel: Boolean,
     onSelectAspectRatio: (AspectRatioOption) -> Unit,
     onSelectGridStyle: (GridOverlayStyle) -> Unit,
@@ -138,7 +140,7 @@ fun FramingPanel(
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = "FLIP",
+                            text = if (gridStyle == GridOverlayStyle.SPIRAL) "TURN" else "FLIP",
                             style = MaterialTheme.typography.labelSmall,
                             color = LumaGoldBright,
                         )
@@ -198,6 +200,7 @@ fun FramingPanel(
                     CompositionGuideMiniCard(
                         style = style,
                         orientation = guideOrientation,
+                        spiral = spiral,
                         isSelected = style == gridStyle,
                         onClick = { onSelectGridStyle(style) },
                     )
@@ -325,6 +328,7 @@ private fun AspectRatioMiniCard(
 private fun CompositionGuideMiniCard(
     style: GridOverlayStyle,
     orientation: Int,
+    spiral: SpiralGuide,
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -366,6 +370,7 @@ private fun CompositionGuideMiniCard(
                 frame = frame,
                 style = style,
                 orientation = orientation,
+                spiral = spiral,
                 lineColor = IvoryWhite.copy(alpha = if (isSelected) 0.72f else 0.45f),
                 accentColor = if (isSelected) LumaGoldBright else LumaGold.copy(alpha = 0.75f),
                 strokePx = 0.9.dp.toPx(),

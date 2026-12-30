@@ -27,6 +27,7 @@ import com.example.data.AppRelease
 import com.example.camera.EditRecipe
 import com.example.camera.PhotoEditor
 import com.example.model.FilterUsage
+import com.example.model.SpiralGuide
 import com.example.data.AppUpdater
 import com.example.model.UpdateAction
 import com.example.model.UpdateState
@@ -119,6 +120,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     processingProfile = prefs.processingProfile,
                     gridStyle = prefs.gridStyle,
                     guideOrientation = prefs.guideOrientation,
+                    spiral = prefs.spiral,
                     showHorizonLevel = prefs.showHorizonLevel,
                     addWatermark = prefs.addWatermark,
                     watermark = prefs.watermark,
@@ -360,7 +362,20 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         showStatus("Guide: ${style.label} · ${style.subtitle}")
     }
 
+    fun turnSpiral() = setSpiral(_uiState.value.spiral.turned(), "Spiral turned")
+
+    fun mirrorSpiral() = setSpiral(_uiState.value.spiral.otherWay(), "Spiral direction switched")
+
+    private fun setSpiral(spiral: SpiralGuide, message: String) {
+        feedback.play(Cue.SELECT)
+        _uiState.update { it.copy(spiral = spiral) }
+        viewModelScope.launch { preferences.setSpiral(spiral) }
+        showStatus(message)
+    }
+
     fun cycleGuideOrientation() {
+        // The panel's button serves whichever guide is chosen
+        if (_uiState.value.gridStyle == GridOverlayStyle.SPIRAL) return turnSpiral()
         val next = (_uiState.value.guideOrientation + 1) % 4
         _uiState.update { it.copy(guideOrientation = next) }
         viewModelScope.launch { preferences.setGuideOrientation(next) }
