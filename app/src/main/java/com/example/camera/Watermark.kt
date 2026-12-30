@@ -197,7 +197,7 @@ object Watermark {
         val out = Bitmap.createBitmap(source.width, source.height + barHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.parseColor("#0B0B0F"))
-        canvas.drawBitmap(source, 0f, 0f, null)
+        canvas.drawBitmap(source, null, RectF(0f, 0f, source.width.toFloat(), source.height.toFloat()), null)
 
         val pad = barHeight * 0.5f
         val textY = source.height + barHeight * 0.61f

@@ -1,19 +1,14 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Column
+import com.example.ui.components.IosSlider
+import com.example.ui.components.IosTextField
 import com.example.camera.PolaroidFrame
 import com.example.ui.components.GlassLabel
 import com.example.ui.components.GlassStrip
-import com.example.ui.theme.LumaGold
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -39,28 +34,27 @@ internal fun FrameControls(polaroid: Polaroid?, onChange: (Polaroid?) -> Unit) {
         onSelect = { style -> onChange(style?.let { (polaroid ?: Polaroid()).copy(style = it) }) },
     ) { style, chosen -> GlassLabel(style?.label ?: "None", chosen) }
     if (polaroid == null) return
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Border width", style = MaterialTheme.typography.labelMedium, color = IvoryWhite)
-        Slider(
+    Column {
+        Row {
+            Text("Border width", style = MaterialTheme.typography.labelLarge, color = IvoryWhite, modifier = Modifier.weight(1f))
+            Text(
+                "${(polaroid.width * 100).roundToInt()}%",
+                style = MaterialTheme.typography.labelLarge,
+                color = LumaGoldBright,
+            )
+        }
+        IosSlider(
             value = polaroid.width,
             onValueChange = { onChange(polaroid.copy(width = it)) },
             valueRange = PolaroidFrame.MIN_WIDTH..PolaroidFrame.MAX_WIDTH,
-            modifier = Modifier.weight(1f).testTag("frame_width"),
-            colors = SliderDefaults.colors(thumbColor = LumaGoldBright, activeTrackColor = LumaGold),
-        )
-        Text(
-            "${(polaroid.width * 100).roundToInt()}%",
-            style = MaterialTheme.typography.labelMedium,
-            color = LumaGoldBright,
+            modifier = Modifier.testTag("frame_width"),
         )
     }
-    OutlinedTextField(
+    IosTextField(
         value = polaroid.caption,
         onValueChange = { onChange(polaroid.copy(caption = it.take(60))) },
-        label = { Text("Write a memory", color = SilverText) },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("frame_caption"),
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = IvoryWhite),
+        placeholder = "Write a memory",
+        modifier = Modifier.testTag("frame_caption"),
     )
     GlassStrip(CaptionFont.entries, polaroid.font, { onChange(polaroid.copy(font = it)) }) { font, chosen ->
         // Each name in its own handwriting

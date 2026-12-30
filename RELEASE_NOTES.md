@@ -2,6 +2,6 @@ What's new (the app shows the lines starting with "- " in its update message; re
 
 - Fixed: the photo shrinking into a corner of Polaroid frames, and in crop and rotate
 - Adjust the width of Polaroid borders
-- Liquid glass controls in the photo editor
+- New iOS-style editor with liquid glass controls, sliders and smooth animations
 
 Update from inside the app: Settings, then Check for updates.

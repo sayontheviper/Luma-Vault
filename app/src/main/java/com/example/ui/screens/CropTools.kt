@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.Rotate90DegreesCw
+import androidx.compose.ui.graphics.StrokeCap
 import com.example.ui.components.GlassLabel
 import com.example.ui.components.GlassPill
 import com.example.ui.components.GlassStrip
@@ -27,7 +31,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.CropBox
 import com.example.model.Geometry
-import com.example.ui.theme.LumaGoldBright
 import com.example.ui.theme.SilverText
 import kotlin.math.abs
 import kotlin.math.min
@@ -54,8 +57,13 @@ internal fun CropControls(
     onShape: (Float?) -> Unit,
 ) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GlassPill("Rotate", { onShape(null); onGeometry(geometry.rotated()) }, Modifier.testTag("edit_rotate"))
-        GlassPill("Flip ↔", { onGeometry(geometry.flippedAcross()) })
+        GlassPill(
+            "Rotate",
+            { onShape(null); onGeometry(geometry.rotated()) },
+            Modifier.testTag("edit_rotate"),
+            icon = Icons.Rounded.Rotate90DegreesCw,
+        )
+        GlassPill("Flip ↔", { onGeometry(geometry.flippedAcross()) }, icon = Icons.Rounded.Flip)
         GlassPill("Flip ↕", { onGeometry(geometry.flippedUpDown()) })
     }
     GlassStrip(
@@ -133,8 +141,14 @@ internal fun CropOverlay(
             drawLine(Color.White.copy(alpha = 0.4f), Offset(x, from.y), Offset(x, to.y), 1.dp.toPx())
             drawLine(Color.White.copy(alpha = 0.4f), Offset(from.x, y), Offset(to.x, y), 1.dp.toPx())
         }
-        for (x in listOf(from.x, to.x)) for (y in listOf(from.y, to.y)) {
-            drawCircle(LumaGoldBright, 7.dp.toPx(), Offset(x, y))
+        // Heavy white brackets at the corners, as on iOS
+        val arm = min(22.dp.toPx(), min(to.x - from.x, to.y - from.y) / 2f)
+        val thick = 3.5.dp.toPx()
+        for ((x, inX) in listOf(from.x to 1f, to.x to -1f)) {
+            for ((y, inY) in listOf(from.y to 1f, to.y to -1f)) {
+                drawLine(Color.White, Offset(x, y), Offset(x + inX * arm, y), thick, StrokeCap.Round)
+                drawLine(Color.White, Offset(x, y), Offset(x, y + inY * arm), thick, StrokeCap.Round)
+            }
         }
     }
 }
