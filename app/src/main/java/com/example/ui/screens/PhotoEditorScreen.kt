@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
+import com.example.ui.components.GlassLabel
+import com.example.ui.components.GlassPill
+import com.example.ui.components.GlassStrip
+import com.example.ui.components.liquidGlass
+import com.example.ui.components.liquidGlassSheet
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +30,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +61,6 @@ import com.example.ui.theme.IvoryWhite
 import com.example.ui.theme.LumaGold
 import com.example.ui.theme.LumaGoldBright
 import com.example.ui.theme.ObsidianBlack
-import com.example.ui.theme.ObsidianElevated
 import com.example.ui.theme.SilverText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
@@ -140,9 +142,10 @@ fun PhotoEditorScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onClose, enabled = !saving) { Text("Cancel", color = IvoryWhite) }
+            GlassPill("Cancel", onClose, enabled = !saving)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                TextButton(
+                GlassPill(
+                    text = "Reset",
                     onClick = {
                         recipe = EditRecipe()
                         marked = false
@@ -150,13 +153,15 @@ fun PhotoEditorScreen(
                         shape = null
                     },
                     enabled = !saving,
-                ) { Text("Reset", color = SilverText) }
+                )
             }
-            TextButton(
+            GlassPill(
+                text = if (saving) "Saving…" else "Save copy",
                 onClick = { onSave(full) },
-                enabled = !saving && after != null && !full.changesNothing,
                 modifier = Modifier.testTag("editor_save"),
-            ) { Text(if (saving) "Saving…" else "Save copy", color = LumaGoldBright) }
+                enabled = !saving && after != null && !full.changesNothing,
+                active = true,
+            )
         }
 
         // Press and hold to see the photo as it was
@@ -199,8 +204,7 @@ fun PhotoEditorScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 6.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(ObsidianBlack.copy(alpha = 0.55f))
+                    .liquidGlass(shape = RoundedCornerShape(14.dp))
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
             if (saving) CircularProgressIndicator(color = LumaGoldBright)
@@ -209,8 +213,8 @@ fun PhotoEditorScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(ObsidianElevated)
-                .padding(bottom = 8.dp),
+                .liquidGlassSheet(cornerRadius = 26.dp)
+                .padding(top = 4.dp, bottom = 8.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(if (tab == EditTab.WATERMARK || tab == EditTab.FRAME) 230.dp else 190.dp)) {
                 Column(
@@ -277,15 +281,12 @@ fun PhotoEditorScreen(
                     }
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-            ) {
-                EditTab.entries.forEach {
-                    TextButton(onClick = { tab = it }) {
-                        Text(it.label, color = if (it == tab) LumaGoldBright else SilverText)
-                    }
-                }
-            }
+            GlassStrip(
+                items = EditTab.entries,
+                selected = tab,
+                onSelect = { tab = it },
+                modifier = Modifier.padding(horizontal = 10.dp),
+            ) { it, chosen -> GlassLabel(it.label, chosen) }
         }
     }
 }
@@ -319,28 +320,12 @@ private fun Filters(
     onChange: (EditRecipe) -> Unit,
 ) {
     var category by remember { mutableStateOf(FilterCategory.CAMERA) }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        FilterCategory.entries.forEach {
-            TextButton(onClick = { category = it }) {
-                Text(it.label, color = if (it == category) LumaGoldBright else SilverText)
-            }
-        }
-    }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterCatalog.filtersFor(category, favorites, usage).forEach { filter ->
-            val chosen = filter.id == recipe.filter.id
-            Text(
-                text = filter.name,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (chosen) ObsidianBlack else IvoryWhite,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (chosen) LumaGoldBright else ObsidianBlack)
-                    .clickable { onChange(recipe.copy(filter = filter)) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            )
-        }
-    }
+    GlassStrip(FilterCategory.entries, category, { category = it }) { it, chosen -> GlassLabel(it.label, chosen) }
+    GlassStrip(
+        items = FilterCatalog.filtersFor(category, favorites, usage),
+        selected = recipe.filter,
+        onSelect = { onChange(recipe.copy(filter = it)) },
+    ) { filter, chosen -> GlassLabel(filter.name, chosen) }
     if (recipe.filter.id != FilterCatalog.DEFAULT_FILTER.id) {
         Adjust("Intensity", (recipe.intensity * 100).roundToInt(), 0) { onChange(recipe.copy(intensity = it / 100f)) }
     }

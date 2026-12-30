@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -72,7 +73,7 @@ fun WatermarkOptions(
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             WatermarkStyle.entries.forEach { style ->
-                Chip(style.label, style == config.style) { onChange(config.copy(style = style)) }
+                Chip(style.label, style == config.style, !showSample) { onChange(config.copy(style = style)) }
             }
         }
 
@@ -89,14 +90,14 @@ fun WatermarkOptions(
         )
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Chip("Date", config.showDate) { onChange(config.copy(showDate = !config.showDate)) }
-            Chip("Time", config.showTime) { onChange(config.copy(showTime = !config.showTime)) }
+            Chip("Date", config.showDate, !showSample) { onChange(config.copy(showDate = !config.showDate)) }
+            Chip("Time", config.showTime, !showSample) { onChange(config.copy(showTime = !config.showTime)) }
             if (config.style != WatermarkStyle.IMAGE && Watermark.hasImage(context)) {
-                Chip("My image", config.showLogo) { onChange(config.copy(showLogo = !config.showLogo)) }
+                Chip("My image", config.showLogo, !showSample) { onChange(config.copy(showLogo = !config.showLogo)) }
             }
             if (config.style != WatermarkStyle.FRAME) {
                 WatermarkPosition.entries.forEach { position ->
-                    Chip(position.label, position == config.position) { onChange(config.copy(position = position)) }
+                    Chip(position.label, position == config.position, !showSample) { onChange(config.copy(position = position)) }
                 }
             }
         }
@@ -121,7 +122,11 @@ fun WatermarkOptions(
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun Chip(label: String, selected: Boolean, glass: Boolean, onClick: () -> Unit) {
+    if (glass) {
+        GlassPill(label, onClick, Modifier.padding(vertical = 3.dp), active = selected)
+        return
+    }
     FilterChip(
         selected = selected,
         onClick = onClick,

@@ -292,6 +292,8 @@ class PhotoProcessor(private val context: Context) {
         }
         val rawBitmap = BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
             ?: throw IllegalStateException("Failed to decode captured frame")
+        // Or a Canvas would rescale a frame that was scaled while decoding
+        rawBitmap.density = Bitmap.DENSITY_NONE
 
         val matrix = Matrix()
         when (orientation) {

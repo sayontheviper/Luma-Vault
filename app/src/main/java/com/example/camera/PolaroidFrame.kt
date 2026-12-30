@@ -39,15 +39,23 @@ data class Polaroid(
     val caption: String = "",
     val font: CaptionFont = CaptionFont.CAVEAT,
     val ink: CaptionInk = CaptionInk.OFF_BLACK,
+    /** Border width, as a multiple of the usual one. */
+    val width: Float = 1f,
 )
 
 object PolaroidFrame {
 
+    const val MIN_WIDTH = 0.3f
+    const val MAX_WIDTH = 2.2f
+
     /** A new, larger bitmap: paper, its wear, the picture, then the writing. */
     fun add(context: Context, picture: Bitmap, polaroid: Polaroid): Bitmap {
         val short = min(picture.width, picture.height)
-        val side = (short * 0.065f).roundToInt().coerceAtLeast(4)
-        val foot = (short * 0.24f).roundToInt()
+        val scale = polaroid.width.coerceIn(MIN_WIDTH, MAX_WIDTH)
+        val usual = short * 0.065f
+        val side = (usual * scale).roundToInt().coerceAtLeast(4)
+        // The foot changes less, so that there is always room to write
+        val foot = (short * 0.24f * (0.7f + 0.3f * scale)).roundToInt()
         val width = picture.width + side * 2
         val height = picture.height + side + foot
         val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -58,8 +66,8 @@ object PolaroidFrame {
         when (polaroid.style) {
             FrameStyle.NORMAL -> Unit
             FrameStyle.VINTAGE -> age(canvas, width, height, random)
-            FrameStyle.WRINKLED -> wrinkle(canvas, width, height, side.toFloat(), random)
-            FrameStyle.SPOTS -> spot(canvas, width, height, side, foot, random)
+            FrameStyle.WRINKLED -> wrinkle(canvas, width, height, usual, random)
+            FrameStyle.SPOTS -> spot(canvas, width, height, usual, side, foot, random)
         }
         canvas.drawBitmap(picture, side.toFloat(), side.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
         val edge = Paint().apply {
@@ -140,10 +148,10 @@ object PolaroidFrame {
     }
 
     /** Brown foxing spots, gathered on the border where they can be seen. */
-    private fun spot(canvas: Canvas, width: Int, height: Int, side: Int, foot: Int, random: Random) {
+    private fun spot(canvas: Canvas, width: Int, height: Int, grain: Float, side: Int, foot: Int, random: Random) {
         fun spotAt(x: Float, y: Float) {
             val big = random.nextFloat() < 0.08f
-            val radius = side * (if (big) 0.35f else 0.04f + random.nextFloat() * 0.13f)
+            val radius = grain * (if (big) 0.35f else 0.04f + random.nextFloat() * 0.13f)
             val alpha = 40 + random.nextInt(if (big) 40 else 120)
             blot(canvas, x, y, radius * 1.5f, Color.argb(alpha, 122, 78, 36))
         }
