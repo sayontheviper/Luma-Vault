@@ -11,6 +11,9 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -21,17 +24,21 @@ enum class FrameStyle(val label: String, val paper: Int) {
     VINTAGE("Vintage", 0xFFEBDDBD.toInt()),
     WRINKLED("Wrinkled", 0xFFF1EEE6.toInt()),
     SPOTS("Spots", 0xFFF2ECDD.toInt()),
+    STAINED("Stained", 0xFFF1E9D6.toInt()),
 }
 
 enum class CaptionFont(val label: String, val font: Int, val size: Float) {
     CAVEAT("Caveat", R.font.wm_caveat, 1.15f),
     DANCING("Dancing", R.font.wm_dancing_script, 1f),
     VIBES("Great Vibes", R.font.wm_great_vibes, 1.15f),
+    SACRAMENTO("Sacramento", R.font.wm_sacramento, 1.2f),
 }
 
 enum class CaptionInk(val label: String, val colour: Int) {
     OFF_BLACK("Off black", 0xFF45413D.toInt()),
     MATTE_BLACK("Matte black", 0xFF151515.toInt()),
+    /** See-through, so the paper shows in it as with old print. */
+    FADED_BLACK("Faded black", 0x8A2B2622.toInt()),
 }
 
 /** A Polaroid-like border round the picture, with a memory written along the bottom. */
@@ -69,6 +76,7 @@ object PolaroidFrame {
             FrameStyle.VINTAGE -> age(canvas, width, height, random)
             FrameStyle.WRINKLED -> wrinkle(canvas, width, height, usual, random)
             FrameStyle.SPOTS -> spot(canvas, width, height, usual, side, foot, random)
+            FrameStyle.STAINED -> stain(canvas, width, height, usual, side, foot, random)
         }
         val window = RectF(side.toFloat(), side.toFloat(), (side + picture.width).toFloat(), (side + picture.height).toFloat())
         canvas.drawBitmap(picture, null, window, Paint(Paint.FILTER_BITMAP_FLAG))
@@ -161,5 +169,49 @@ object PolaroidFrame {
         repeat(50) { spotAt(random.nextFloat() * width, random.nextFloat() * side) }
         repeat(70) { spotAt(random.nextFloat() * side, random.nextFloat() * height) }
         repeat(70) { spotAt(width - random.nextFloat() * side, random.nextFloat() * height) }
+    }
+
+    /** Large tea and coffee stains: uneven patches, darker round the rim where they dried. */
+    private fun stain(canvas: Canvas, width: Int, height: Int, grain: Float, side: Int, foot: Int, random: Random) {
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+        }
+        fun stainAt(x: Float, y: Float, radius: Float) {
+            // A ring of points at uneven distances, joined by curves
+            val count = 14
+            val reach = FloatArray(count) { radius * (0.72f + random.nextFloat() * 0.5f) }
+            val px = FloatArray(count) { x + reach[it] * cos(it * 2f * PI.toFloat() / count) }
+            val py = FloatArray(count) { y + reach[it] * sin(it * 2f * PI.toFloat() / count) }
+            val path = Path().apply {
+                moveTo((px[count - 1] + px[0]) / 2f, (py[count - 1] + py[0]) / 2f)
+                for (i in 0 until count) {
+                    val next = (i + 1) % count
+                    quadTo(px[i], py[i], (px[i] + px[next]) / 2f, (py[i] + py[next]) / 2f)
+                }
+                close()
+            }
+            fill.color = Color.argb(28 + random.nextInt(34), 134, 88, 40)
+            canvas.drawPath(path, fill)
+            rim.strokeWidth = radius * 0.07f
+            rim.color = Color.argb(55 + random.nextInt(50), 112, 70, 30)
+            canvas.drawPath(path, rim)
+            blot(canvas, x, y, radius * 0.8f, Color.argb(30 + random.nextInt(30), 120, 76, 34))
+        }
+        fun size(least: Float, spread: Float) = grain * (least + random.nextFloat() * spread)
+        // A few great ones across the foot and the corners, smaller ones along the sides
+        repeat(5) { stainAt(random.nextFloat() * width, height - random.nextFloat() * foot * 0.6f, size(1.1f, 1.5f)) }
+        stainAt(0f, 0f, size(1.8f, 0.8f))
+        stainAt(width.toFloat(), height * 0.62f, size(1.6f, 0.9f))
+        repeat(3) { stainAt(random.nextFloat() * width, random.nextFloat() * side, size(0.7f, 0.9f)) }
+        repeat(4) { stainAt(random.nextFloat() * side, random.nextFloat() * height, size(0.6f, 1.0f)) }
+        repeat(4) { stainAt(width - random.nextFloat() * side, random.nextFloat() * height, size(0.6f, 1.0f)) }
+        // Splashes round about
+        repeat(40) {
+            val x = random.nextFloat() * width
+            val y = if (it % 2 == 0) height - random.nextFloat() * foot else random.nextFloat() * height
+            blot(canvas, x, y, size(0.08f, 0.22f), Color.argb(60 + random.nextInt(80), 122, 78, 36))
+        }
     }
 }
