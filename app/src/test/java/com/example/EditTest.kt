@@ -1,5 +1,6 @@
 package com.example
 
+import org.junit.Assert.assertFalse
 import com.example.camera.Fade
 import com.example.camera.EditValues
 import com.example.camera.PhotoEdit
@@ -163,5 +164,19 @@ class EditTest {
             val drawn = m[row * 5] * 200 + m[row * 5 + 1] * 100 + m[row * 5 + 2] * 40 + m[row * 5 + 4]
             assertEquals(drawn, ((pixels[0] shr (16 - 8 * row)) and 255).toFloat(), 1.5f)
         }
+    }
+
+    @Test
+    fun `film grain varies a flat grey without shifting its colour or brightness`() {
+        val width = 64
+        val height = 64
+        val grey = 0xFF808080.toInt()
+        val src = IntArray(width * (height + 2)) { grey }
+        val out = IntArray(width * height)
+        PhotoEdit(EditValues(grain = 100), intArrayOf(grey), 1, 1, width, height).apply(src, out, 0, height)
+        assertTrue(out.distinct().size > 8)
+        assertTrue(out.all { ((it shr 16) and 255) == (it and 255) && ((it shr 8) and 255) == (it and 255) })
+        assertEquals(128.0, out.map { it and 255 }.average(), 3.0)
+        assertFalse(EditValues(grain = 1).isNeutral)
     }
 }

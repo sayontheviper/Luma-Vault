@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-/** The editor's sliders. All run from -100 to 100, except sharpening, 0 to 100. */
+/** The editor's sliders. All run from -100 to 100, except sharpening and grain, 0 to 100. */
 data class EditValues(
     val exposure: Int = 0,
     val contrast: Int = 0,
@@ -21,6 +21,7 @@ data class EditValues(
     val clarity: Int = 0,
     val dehaze: Int = 0,
     val sharpening: Int = 0,
+    val grain: Int = 0,
 ) {
     val isNeutral get() = this == EditValues()
 }
@@ -52,6 +53,29 @@ class PhotoEdit(
         blur(darkest, max(2, long / 30))
     } else {
         null
+    }
+
+    // Grain keeps its size relative to the picture, so the preview looks like the saved photo
+    private val grainCell = max(width, height) / GRAINS_ACROSS
+
+    /** A fixed random value from -1 to 1 for each grid point. */
+    private fun speck(x: Int, y: Int): Float {
+        var h = x * 374761393 + y * 668265263
+        h = (h xor (h ushr 13)) * 1274126177
+        return ((h xor (h ushr 16)) and 0xFFFF) / 32767.5f - 1f
+    }
+
+    /** Smoothly varying noise, so the grain is soft clumps rather than hard pixels. */
+    private fun grainAt(x: Int, y: Int): Float {
+        val gx = x / grainCell
+        val gy = y / grainCell
+        val x0 = gx.toInt()
+        val y0 = gy.toInt()
+        val fx = gx - x0
+        val fy = gy - y0
+        val top = speck(x0, y0) + (speck(x0 + 1, y0) - speck(x0, y0)) * fx
+        val bottom = speck(x0, y0 + 1) + (speck(x0 + 1, y0 + 1) - speck(x0, y0 + 1)) * fx
+        return top + (bottom - top) * fy
     }
 
     private val curve = FloatArray(256) { tone(it / 255f) * 255f }
@@ -179,6 +203,16 @@ class PhotoEdit(
                     b = grey + (b - grey) * s
                 }
 
+                if (values.grain > 0) {
+                    // Strongest in the middle tones, as on film
+                    val light = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                    val weight = 1f - 0.6f * (abs(light - 128f) / 128f).coerceAtMost(1f)
+                    val noise = grainAt(x, top + row) * values.grain / 100f * GRAIN_DEPTH * weight
+                    r += noise
+                    g += noise
+                    b += noise
+                }
+
                 out[row * width + x] = (c and (0xFF shl 24)) or
                     ((r + 0.5f).toInt().coerceIn(0, 255) shl 16) or
                     ((g + 0.5f).toInt().coerceIn(0, 255) shl 8) or
@@ -189,6 +223,8 @@ class PhotoEdit(
 
     private companion object {
         const val HAZE = 245f
+        const val GRAINS_ACROSS = 1400f
+        const val GRAIN_DEPTH = 48f
     }
 }
 

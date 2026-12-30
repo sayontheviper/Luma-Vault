@@ -389,6 +389,7 @@ fun PhotoEditorScreen(
                             Adjust("Texture", v.texture) { set(v.copy(texture = it)) }
                             Adjust("Clarity", v.clarity) { set(v.copy(clarity = it)) }
                             Adjust("Dehaze", v.dehaze) { set(v.copy(dehaze = it)) }
+                            Adjust("Film grain", v.grain, 0) { set(v.copy(grain = it)) }
                         }
                         EditTab.DETAIL -> {
                             Adjust("Sharpening", v.sharpening, 0) { set(v.copy(sharpening = it)) }

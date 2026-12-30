@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.camera.HeifEncoder
@@ -430,6 +431,13 @@ fun SettingsSheet(
                     }
                 }
             }
+            Text(
+                text = "Professional grading made easy by Sayon",
+                style = MaterialTheme.typography.labelMedium,
+                color = LumaGoldSoft,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp).testTag("settings_signature"),
+            )
             Spacer(modifier = Modifier.height(6.dp))
         }
     }
