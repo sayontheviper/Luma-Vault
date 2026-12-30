@@ -1,14 +1,49 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Typography
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrandingWatermark
+import androidx.compose.material.icons.rounded.ChangeHistory
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.FilterFrames
+import androidx.compose.material.icons.rounded.FilterVintage
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Palette
+import com.example.ui.components.IosSlider
+import com.example.ui.components.IosSpinner
+import com.example.ui.components.IosSwitch
+import com.example.ui.components.bouncyClick
+import com.example.ui.components.frostedBackdrop
+import com.example.ui.components.iosGlass
 import com.example.ui.components.GlassLabel
 import com.example.ui.components.GlassPill
 import com.example.ui.components.GlassStrip
-import com.example.ui.components.liquidGlass
-import com.example.ui.components.liquidGlassSheet
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,11 +59,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +71,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,7 +88,6 @@ import com.example.model.FilterCategory
 import com.example.model.WatermarkConfig
 import com.example.ui.components.WatermarkOptions
 import com.example.ui.theme.IvoryWhite
-import com.example.ui.theme.LumaGold
 import com.example.ui.theme.LumaGoldBright
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SilverText
@@ -67,12 +96,22 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private enum class EditTab(val label: String) {
-    CROP("Crop"), FRAME("Frame"), FILTERS("Filters"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), WATERMARK("Watermark")
+private enum class EditTab(val label: String, val icon: ImageVector) {
+    CROP("Crop", Icons.Rounded.Crop),
+    FRAME("Frame", Icons.Rounded.FilterFrames),
+    FILTERS("Filters", Icons.Rounded.FilterVintage),
+    LIGHT("Light", Icons.Rounded.LightMode),
+    COLOR("Color", Icons.Rounded.Palette),
+    EFFECTS("Effects", Icons.Rounded.AutoAwesome),
+    DETAIL("Detail", Icons.Rounded.ChangeHistory),
+    WATERMARK("Watermark", Icons.Rounded.BrandingWatermark),
 }
 
 /** The longest preview: enough for a phone screen, small enough to redraw as a slider moves. */
 private const val PREVIEW_PIXELS = 1_600_000L
+
+/** A drawn preview; a new [look] (turned, framed, filtered) fades in, the rest updates in place. */
+private class Rendered(val picture: ImageBitmap, val look: String)
 
 /** Crop, frames, filters, light, colour, effects, detail and watermark for a photo already taken. */
 @Composable
@@ -104,7 +143,9 @@ fun PhotoEditorScreen(
     }
 
     var before by remember { mutableStateOf<ImageBitmap?>(null) }
-    var after by remember { mutableStateOf<ImageBitmap?>(null) }
+    var rendered by remember { mutableStateOf<Rendered?>(null) }
+    val after = rendered?.picture
+    val backdrop = remember(before) { before?.let { frostedBackdrop(it) } }
     var comparing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
 
@@ -115,9 +156,13 @@ fun PhotoEditorScreen(
             before = source.asImageBitmap()
             // Only the newest setting is drawn when changes come faster than they can be shown
             snapshotFlow { latest }.conflate().collect { wanted ->
-                after = withContext(Dispatchers.Default) {
+                val picture = withContext(Dispatchers.Default) {
                     editor.render(source.copy(source.config!!, true), wanted, photo).asImageBitmap()
                 }
+                val geometry = wanted.geometry
+                val look = "${geometry.turns} ${geometry.mirrored} ${picture.width}x${picture.height} " +
+                    "${wanted.polaroid?.style} ${wanted.filter.id}"
+                rendered = Rendered(picture, look)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -130,14 +175,25 @@ fun PhotoEditorScreen(
 
     BackHandler { if (!saving) onClose() }
 
-    Column(
-        modifier = Modifier
+    // The controls ride up as the editor opens
+    val arrived = remember { MutableTransitionState(false) }.apply { targetState = true }
+    val typography = MaterialTheme.typography.sansSerif()
+
+    MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = typography) {
+    Box(
+        Modifier
             .fillMaxSize()
             .background(ObsidianBlack)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
             // Nothing behind the editor should answer to touches
             .pointerInput(Unit) { detectTapGestures { } },
     ) {
+    Crossfade(backdrop, animationSpec = tween(600), label = "backdrop") { frost ->
+        if (frost != null) {
+            Image(frost, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+    Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -182,12 +238,25 @@ fun PhotoEditorScreen(
             contentAlignment = Alignment.Center,
         ) {
             val shown = if (comparing) before else after
-            if (shown != null) {
-                Image(shown, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+            val frame = rendered
+            if (frame != null) {
+                val wanted = if (comparing) before?.let { Rendered(it, "original") } ?: frame else frame
+                AnimatedContent(
+                    targetState = wanted,
+                    contentKey = { it.look },
+                    transitionSpec = {
+                        (fadeIn(tween(260)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = 300f), initialScale = 0.94f))
+                            .togetherWith(fadeOut(tween(180)))
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "preview",
+                ) {
+                    Image(it.picture, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                }
             } else if (failed) {
                 Text("This photo can't be opened for editing", color = SilverText)
             } else {
-                CircularProgressIndicator(color = LumaGoldBright)
+                IosSpinner()
             }
             if (cropping && shown != null) {
                 CropOverlay(
@@ -204,30 +273,51 @@ fun PhotoEditorScreen(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 6.dp)
-                    .liquidGlass(shape = RoundedCornerShape(14.dp))
+                    .iosGlass(RoundedCornerShape(14.dp), strength = 1.6f)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
-            if (saving) CircularProgressIndicator(color = LumaGoldBright)
+            if (saving) IosSpinner()
         }
 
+        AnimatedVisibility(
+            visibleState = arrived,
+            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 260f)) { it } + fadeIn(),
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlassSheet(cornerRadius = 26.dp)
-                .padding(top = 4.dp, bottom = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .iosGlass(RoundedCornerShape(34.dp), strength = 0.7f)
+                .padding(vertical = 6.dp),
         ) {
-            Box(Modifier.fillMaxWidth().height(if (tab == EditTab.WATERMARK || tab == EditTab.FRAME) 230.dp else 190.dp)) {
+            val panel by animateDpAsState(
+                if (tab == EditTab.WATERMARK || tab == EditTab.FRAME) 236.dp else 204.dp,
+                spring(dampingRatio = 0.85f, stiffness = 320f),
+                label = "panel",
+            )
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    // Slides the way the lens travels
+                    val way = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = 320f)) { way * it / 4 } + fadeIn(tween(220)))
+                        .togetherWith(slideOutHorizontally(tween(180)) { -way * it / 4 } + fadeOut(tween(120)))
+                },
+                modifier = Modifier.fillMaxWidth().height(panel),
+                label = "tools",
+            ) { page ->
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     val v = recipe.values
                     fun set(values: EditValues) {
                         recipe = recipe.copy(values = values)
                     }
-                    when (tab) {
+                    when (page) {
                         EditTab.CROP -> CropControls(
                             geometry = recipe.geometry,
                             shape = shape,
@@ -274,7 +364,7 @@ fun PhotoEditorScreen(
                         EditTab.WATERMARK -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Add watermark", color = IvoryWhite, modifier = Modifier.weight(1f))
-                                Switch(checked = marked, onCheckedChange = { marked = it })
+                                IosSwitch(checked = marked, onCheckedChange = { marked = it })
                             }
                             if (marked) WatermarkOptions(mark, { mark = it }, showSample = false)
                         }
@@ -285,29 +375,53 @@ fun PhotoEditorScreen(
                 items = EditTab.entries,
                 selected = tab,
                 onSelect = { tab = it },
-                modifier = Modifier.padding(horizontal = 10.dp),
-            ) { it, chosen -> GlassLabel(it.label, chosen) }
+                modifier = Modifier.padding(horizontal = 8.dp),
+                itemHeight = 52.dp,
+            ) { it, chosen ->
+                val tint by animateColorAsState(if (chosen) LumaGoldBright else IvoryWhite, label = "tab_tint")
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(it.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+                    Text(it.label, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+                }
+            }
+        }
         }
     }
+    }
+    }
+}
+
+private fun Typography.sansSerif(): Typography {
+    fun TextStyle.plain() = copy(fontFamily = FontFamily.SansSerif, letterSpacing = 0.sp)
+    return copy(
+        bodyLarge = bodyLarge.plain(),
+        bodyMedium = bodyMedium.plain(),
+        bodySmall = bodySmall.plain(),
+        titleLarge = titleLarge.plain(),
+        labelLarge = labelLarge.plain(),
+        labelMedium = labelMedium.plain(),
+        labelSmall = labelSmall.plain(),
+    )
 }
 
 @Composable
 private fun Adjust(label: String, value: Int, lowest: Int = -100, onChange: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = IvoryWhite, modifier = Modifier.weight(0.3f))
-        Slider(
+    Column {
+        Row {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = IvoryWhite, modifier = Modifier.weight(1f))
+            // Tap the number to put this one back
+            Text(
+                text = if (value > 0) "+$value" else "$value",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (value == 0) SilverText else LumaGoldBright,
+                modifier = Modifier.bouncyClick { onChange(0) }.padding(horizontal = 6.dp),
+            )
+        }
+        IosSlider(
             value = value.toFloat(),
             onValueChange = { onChange(it.roundToInt()) },
             valueRange = lowest.toFloat()..100f,
-            modifier = Modifier.weight(0.55f).height(34.dp),
-            colors = SliderDefaults.colors(thumbColor = LumaGoldBright, activeTrackColor = LumaGold),
-        )
-        // Tap the number to put this one back
-        Text(
-            text = if (value > 0) "+$value" else "$value",
-            style = MaterialTheme.typography.labelMedium,
-            color = LumaGoldBright,
-            modifier = Modifier.weight(0.15f).clickable { onChange(0) },
+            origin = 0f,
         )
     }
 }

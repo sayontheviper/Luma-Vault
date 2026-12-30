@@ -1,5 +1,6 @@
 package com.example.camera
 
+import android.graphics.RectF
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -69,7 +70,8 @@ object PolaroidFrame {
             FrameStyle.WRINKLED -> wrinkle(canvas, width, height, usual, random)
             FrameStyle.SPOTS -> spot(canvas, width, height, usual, side, foot, random)
         }
-        canvas.drawBitmap(picture, side.toFloat(), side.toFloat(), Paint(Paint.FILTER_BITMAP_FLAG))
+        val window = RectF(side.toFloat(), side.toFloat(), (side + picture.width).toFloat(), (side + picture.height).toFloat())
+        canvas.drawBitmap(picture, null, window, Paint(Paint.FILTER_BITMAP_FLAG))
         val edge = Paint().apply {
             style = Paint.Style.STROKE
             strokeWidth = max(1f, short * 0.002f)

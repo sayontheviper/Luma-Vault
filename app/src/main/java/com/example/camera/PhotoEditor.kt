@@ -1,5 +1,6 @@
 package com.example.camera
 
+import android.graphics.RectF
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -92,7 +93,9 @@ class PhotoEditor(private val context: Context) {
         canvas.translate(turnedWidth / 2f, turnedHeight / 2f)
         canvas.rotate(geometry.turns * 90f)
         if (geometry.mirrored) canvas.scale(-1f, 1f)
-        canvas.drawBitmap(source, -source.width / 2f, -source.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
+        val halfWidth = source.width / 2f
+        val halfHeight = source.height / 2f
+        canvas.drawBitmap(source, null, RectF(-halfWidth, -halfHeight, halfWidth, halfHeight), Paint(Paint.FILTER_BITMAP_FLAG))
         return out
     }
 

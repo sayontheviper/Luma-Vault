@@ -77,17 +77,22 @@ fun WatermarkOptions(
             }
         }
 
-        OutlinedTextField(
-            value = name,
-            onValueChange = {
-                name = it.take(40)
-                onChange(config.copy(name = name))
-            },
-            label = { Text("Your name", color = SilverText) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("watermark_name"),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = IvoryWhite),
-        )
+        val rename = { typed: String ->
+            name = typed.take(40)
+            onChange(config.copy(name = name))
+        }
+        if (!showSample) {
+            IosTextField(name, rename, "Your name", Modifier.testTag("watermark_name"))
+        } else {
+            OutlinedTextField(
+                value = name,
+                onValueChange = rename,
+                label = { Text("Your name", color = SilverText) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("watermark_name"),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = IvoryWhite),
+            )
+        }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip("Date", config.showDate, !showSample) { onChange(config.copy(showDate = !config.showDate)) }
@@ -104,7 +109,9 @@ fun WatermarkOptions(
 
         if (config.style != WatermarkStyle.FRAME) {
             Text("Size", style = MaterialTheme.typography.labelSmall, color = SilverText)
-            Slider(
+            if (!showSample) {
+                IosSlider(config.scale, { onChange(config.copy(scale = it)) }, 0.6f..1.8f)
+            } else Slider(
                 value = config.scale,
                 onValueChange = { onChange(config.copy(scale = it)) },
                 valueRange = 0.6f..1.8f,

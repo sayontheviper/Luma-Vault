@@ -1,8 +1,17 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import com.example.ui.theme.LumaGoldBright
+import com.example.ui.theme.ObsidianBlack
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -21,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
@@ -29,7 +37,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.IvoryWhite
-import com.example.ui.theme.LumaGold
 import com.example.ui.theme.SilverText
 import kotlin.math.roundToInt
 
@@ -44,6 +51,7 @@ fun <T> GlassStrip(
     selected: T?,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    itemHeight: Dp = 40.dp,
     label: @Composable (T, Boolean) -> Unit,
 ) {
     // Where each choice lies, so the lens can travel to it
@@ -57,7 +65,7 @@ fun <T> GlassStrip(
     Box(
         modifier
             .padding(vertical = 3.dp)
-            .liquidGlass(shape = RoundedCornerShape(24.dp))
+            .iosGlass(RoundedCornerShape(26.dp))
             .horizontalScroll(rememberScrollState())
             .padding(4.dp),
     ) {
@@ -66,8 +74,8 @@ fun <T> GlassStrip(
                 Modifier
                     .offset { IntOffset(x.roundToInt(), 0) }
                     .width(with(LocalDensity.current) { width.coerceAtLeast(0f).toDp() })
-                    .height(40.dp)
-                    .liquidGlass(shape = LensShape, active = true, tintColor = LumaGold),
+                    .height(itemHeight)
+                    .iosGlass(LensShape, strength = 1.8f),
             )
         }
         Row {
@@ -75,9 +83,8 @@ fun <T> GlassStrip(
                 Box(
                     modifier = Modifier
                         .onPlaced { places[index] = it.positionInParent().x to it.size.width }
-                        .height(40.dp)
-                        .clip(LensShape)
-                        .clickable(role = Role.Tab) { onSelect(item) }
+                        .height(itemHeight)
+                        .bouncyClick(role = Role.Tab) { onSelect(item) }
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) { label(item, index == at) }
@@ -92,12 +99,12 @@ fun GlassLabel(text: String, chosen: Boolean) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
-        color = if (chosen) IvoryWhite else SilverText,
+        color = if (chosen) LumaGoldBright else IvoryWhite,
         maxLines = 1,
     )
 }
 
-/** A single glass button; [active] gives it the tinted lens. */
+/** A single glass button; [active] fills it with the accent. */
 @Composable
 fun GlassPill(
     text: String,
@@ -105,15 +112,27 @@ fun GlassPill(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     active: Boolean = false,
+    icon: ImageVector? = null,
 ) {
-    Box(
+    val shape = RoundedCornerShape(22.dp)
+    val fill by animateColorAsState(
+        if (active) LumaGoldBright.copy(alpha = 0.92f) else Color.Transparent,
+        label = "pill_fill",
+    )
+    val ink = if (active) ObsidianBlack else IvoryWhite
+    val shade by animateFloatAsState(if (enabled) 1f else 0.4f, label = "pill_shade")
+    Row(
         modifier = modifier
-            .alpha(if (enabled) 1f else 0.4f)
-            .liquidGlass(shape = LensShape, active = active, tintColor = if (active) LumaGold else null)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center,
+            .alpha(shade)
+            .bouncyClick(enabled = enabled, onClick = onClick)
+            .iosGlass(shape)
+            .background(fill)
+            .height(42.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = IvoryWhite, maxLines = 1)
+        if (icon != null) Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(18.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
     }
 }
