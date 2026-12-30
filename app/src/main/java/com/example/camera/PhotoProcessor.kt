@@ -561,7 +561,9 @@ class PhotoProcessor(private val context: Context) {
         }
         val fading = if (filter.canFade) request.filterFade else 0
         val fade = Fade(fading)
-        if (!changesColour && engine == null && fading == 0) return
+        val matrixTransform = if (changesColour) m else null
+        val fadeTransform = if (fading > 0) fade else null
+        if (matrixTransform == null && engine == null && fadeTransform == null) return
 
         val width = bitmap.width
         val stripRows = 64
@@ -569,25 +571,14 @@ class PhotoProcessor(private val context: Context) {
             val pixels = IntArray(width * stripRows)
             val process = { top: Int, rows: Int ->
                 synchronized(bitmap) { bitmap.getPixels(pixels, 0, width, 0, top, width, rows) }
-                if (changesColour) applyMatrix(pixels, width * rows, m)
-                engine?.apply(pixels, top, rows)
-                fade.apply(pixels, width * rows)
+                if (engine != null) {
+                    engine.apply(pixels, top, rows, matrixTransform, fadeTransform)
+                } else {
+                    PixelTransforms.applyMatrixAndFade(pixels, width * rows, matrixTransform, fadeTransform)
+                }
                 synchronized(bitmap) { bitmap.setPixels(pixels, 0, width, 0, top, width, rows) }
             }
             process
-        }
-    }
-
-    private fun applyMatrix(pixels: IntArray, count: Int, m: FloatArray) {
-        for (i in 0 until count) {
-            val c = pixels[i]
-            val r = ((c shr 16) and 255).toFloat()
-            val g = ((c shr 8) and 255).toFloat()
-            val b = (c and 255).toFloat()
-            pixels[i] = (c and (0xFF shl 24)) or
-                ((m[0] * r + m[1] * g + m[2] * b + m[4] + 0.5f).toInt().coerceIn(0, 255) shl 16) or
-                ((m[5] * r + m[6] * g + m[7] * b + m[9] + 0.5f).toInt().coerceIn(0, 255) shl 8) or
-                (m[10] * r + m[11] * g + m[12] * b + m[14] + 0.5f).toInt().coerceIn(0, 255)
         }
     }
 

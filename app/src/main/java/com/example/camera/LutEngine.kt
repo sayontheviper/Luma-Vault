@@ -36,7 +36,13 @@ class LutEngine(
     private val vigStart = (vignetteMidpoint * 1.1f - vignetteFeather * 0.35f).coerceIn(0f, 0.95f)
 
     /** Processes rows [top, top + rows) held in [pixels] (row-major, [width] per row). */
-    fun apply(pixels: IntArray, top: Int, rows: Int) {
+    fun apply(
+        pixels: IntArray,
+        top: Int,
+        rows: Int,
+        matrix: FloatArray? = null,
+        fade: Fade? = null,
+    ) {
         val halfW = width / 2f
         val halfH = height / 2f
         var i = 0
@@ -44,7 +50,8 @@ class LutEngine(
         for (y in top until top + rows) {
             val dy = (y - halfH) / halfH
             for (x in 0 until width) {
-                val c = pixels[i]
+                val original = pixels[i]
+                val c = if (matrix != null) PixelTransforms.applyMatrix(original, matrix) else original
                 val r = (c shr 16) and 0xFF
                 val g = (c shr 8) and 0xFF
                 val b = c and 0xFF
@@ -89,10 +96,11 @@ class LutEngine(
                     outB += n
                 }
 
-                pixels[i] = (c and ALPHA) or
+                val filtered = (c and ALPHA) or
                     ((outR + 0.5f).toInt().coerceIn(0, 255) shl 16) or
                     ((outG + 0.5f).toInt().coerceIn(0, 255) shl 8) or
                     (outB + 0.5f).toInt().coerceIn(0, 255)
+                pixels[i] = if (fade != null) fade.applyPixel(filtered) else filtered
                 i++
             }
         }
@@ -137,5 +145,26 @@ class LutEngine(
         const val SIZE = 17
         private const val STEP = (SIZE - 1) / 255f
         private const val ALPHA = 0xFF000000.toInt()
+    }
+}
+
+internal object PixelTransforms {
+    fun applyMatrix(c: Int, m: FloatArray): Int {
+        val r = ((c shr 16) and 255).toFloat()
+        val g = ((c shr 8) and 255).toFloat()
+        val b = (c and 255).toFloat()
+        return (c and (0xFF shl 24)) or
+            ((m[0] * r + m[1] * g + m[2] * b + m[4] + 0.5f).toInt().coerceIn(0, 255) shl 16) or
+            ((m[5] * r + m[6] * g + m[7] * b + m[9] + 0.5f).toInt().coerceIn(0, 255) shl 8) or
+            (m[10] * r + m[11] * g + m[12] * b + m[14] + 0.5f).toInt().coerceIn(0, 255)
+    }
+
+    fun applyMatrixAndFade(pixels: IntArray, count: Int, matrix: FloatArray?, fade: Fade?) {
+        for (i in 0 until count) {
+            var c = pixels[i]
+            if (matrix != null) c = applyMatrix(c, matrix)
+            if (fade != null) c = fade.applyPixel(c)
+            pixels[i] = c
+        }
     }
 }

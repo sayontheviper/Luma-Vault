@@ -217,14 +217,16 @@ class Fade(amount: Int) {
     /** Fades the first [count] of [pixels] where they lie. */
     fun apply(pixels: IntArray, count: Int) {
         if (strength == 0f) return
-        for (i in 0 until count) {
-            val c = pixels[i]
-            val r = (c shr 16) and 255
-            val g = (c shr 8) and 255
-            val b = c and 255
-            val grey = 0.2126f * r + 0.7152f * g + 0.0722f * b
-            fun faded(v: Int) = levels[(grey + (v - grey) * colour + 0.5f).toInt().coerceIn(0, 255)]
-            pixels[i] = (c and (0xFF shl 24)) or (faded(r) shl 16) or (faded(g) shl 8) or faded(b)
-        }
+        for (i in 0 until count) pixels[i] = applyPixel(pixels[i])
+    }
+
+    internal fun applyPixel(c: Int): Int {
+        if (strength == 0f) return c
+        val r = (c shr 16) and 255
+        val g = (c shr 8) and 255
+        val b = c and 255
+        val grey = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        fun faded(v: Int) = levels[(grey + (v - grey) * colour + 0.5f).toInt().coerceIn(0, 255)]
+        return (c and (0xFF shl 24)) or (faded(r) shl 16) or (faded(g) shl 8) or faded(b)
     }
 }
