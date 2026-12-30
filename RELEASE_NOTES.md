@@ -6,6 +6,9 @@ What's new (the app shows the lines starting with "- " in its update message; re
 - Press and hold while editing to compare with the original
 - Filters you use most are listed first
 - Turn the Fibonacci spiral or switch its direction from the viewfinder
+- New Light Leaks filters, for day and night
+- Crop, rotate and flip in the editor
+- Polaroid frames (normal, vintage, wrinkled, spots) with a handwritten memory
 - Update messages now list what's new
 
 Update from inside the app: Settings, then Check for updates.

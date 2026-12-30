@@ -1,6 +1,6 @@
 package com.example.model
 
-// Generated from the Lightroom XMP preset packs (243 presets). Each preset's full
+// Generated from the Lightroom XMP preset packs (251 presets). Each preset's full
 // colour/tone rendering lives in assets/luts/<id>.lut; the matrix here is only an
 // approximation used for live preview on devices older than Android 13.
 internal object PresetData {
@@ -24,7 +24,8 @@ internal object PresetData {
         smartphone1() +
         smartphone2() +
         instant_film1() +
-        instant1()
+        instant1() +
+        lightLeaks()
 
     fun camera1(): List<CameraFilter> = listOf(
         preset("cam_canvas_r_portrait", "Canvas R - Portrait", FilterCategory.CAMERA, 0xFFC6A385, 0xFF415C6C,
@@ -786,5 +787,64 @@ internal object PresetData {
         preset("ins_pocket_print_wide_cool", "Pocket Print Wide Cool", FilterCategory.INSTANT, 0xFFC7946D, 0xFF2B5371,
             0.08f, 0.24f, -0.160f, 0.50f, 0.50f,
             floatArrayOf(0.9452f, -0.0388f, -0.0398f, 0.0000f, 17.2126f, -0.0115f, 0.8897f, -0.0014f, 0.0000f, 14.9863f, -0.0158f, -0.0442f, 0.9179f, 0.0000f, 22.1694f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f)),
+    )
+
+    fun lightLeaks(): List<CameraFilter> = listOf(
+        preset("leak_daylight_golden_edge", "Daylight - Golden Edge", FilterCategory.LIGHT_LEAKS, 0xFFFFD859, 0xFF315873,
+            0.12f, 0.24f, -0.140f, 0.50f, 0.50f,
+            floatArrayOf(0.8928f, -0.0405f, -0.0247f, 0.0000f, 26.9511f, -0.0291f, 0.8392f, 0.0244f, 0.0000f, 21.2270f, -0.0333f, -0.0569f, 0.8892f, 0.0000f, 25.1784f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f))
+            .copy(leaks = listOf(
+                LightLeak(true, 0.870f, 0.260f, 0.250f, 0.240f, -25.0f, 0.850f, 0.400f, 0.850f, 0.000f, 1.000f, 0.767f, 0.000f, 0.600f),
+                LightLeak(false, 0.380f, 0.300f, 1.000f, 0.150f, 0.0f, 1.000f, 0.180f, 0.800f, 0.100f, 1.000f, 0.750f, 0.000f, 0.320f),
+            )),
+        preset("leak_daylight_pink_bloom", "Daylight - Pink Bloom", FilterCategory.LIGHT_LEAKS, 0xFFFF59A1, 0xFF315873,
+            0.12f, 0.24f, -0.140f, 0.50f, 0.50f,
+            floatArrayOf(0.8928f, -0.0405f, -0.0247f, 0.0000f, 26.9511f, -0.0291f, 0.8392f, 0.0244f, 0.0000f, 21.2270f, -0.0333f, -0.0569f, 0.8892f, 0.0000f, 25.1784f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f))
+            .copy(leaks = listOf(
+                LightLeak(true, 0.860f, 0.150f, 0.260f, 0.270f, 25.0f, 0.880f, 0.380f, 0.350f, 0.450f, 1.000f, 0.000f, 0.433f, 0.550f),
+                LightLeak(false, 0.200f, 0.550f, 0.850f, 0.000f, 0.0f, 1.000f, 0.160f, 0.300f, 0.550f, 1.000f, 0.000f, 0.500f, 0.280f),
+            )),
+        preset("leak_daylight_soft_amber_haze", "Daylight - Soft Amber Haze", FilterCategory.LIGHT_LEAKS, 0xFFFFC259, 0xFF315873,
+            0.12f, 0.24f, -0.140f, 0.50f, 0.50f,
+            floatArrayOf(0.8928f, -0.0405f, -0.0247f, 0.0000f, 26.9511f, -0.0291f, 0.8392f, 0.0244f, 0.0000f, 21.2270f, -0.0333f, -0.0569f, 0.8892f, 0.0000f, 25.1784f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f))
+            .copy(leaks = listOf(
+                LightLeak(true, 0.250f, 0.075f, 0.300f, 0.225f, 10.0f, 0.900f, 0.300f, 0.700f, 0.200f, 1.000f, 0.633f, 0.000f, 0.450f),
+                LightLeak(false, 0.500f, 0.850f, 0.450f, 0.000f, 0.0f, 1.000f, 0.200f, 0.650f, 0.200f, 1.000f, 0.633f, 0.000f, 0.350f),
+            )),
+        preset("leak_daylight_sun_flare", "Daylight - Sun Flare", FilterCategory.LIGHT_LEAKS, 0xFFFFA159, 0xFF315873,
+            0.12f, 0.24f, -0.140f, 0.50f, 0.50f,
+            floatArrayOf(0.8928f, -0.0405f, -0.0247f, 0.0000f, 26.9511f, -0.0291f, 0.8392f, 0.0244f, 0.0000f, 21.2270f, -0.0333f, -0.0569f, 0.8892f, 0.0000f, 25.1784f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f))
+            .copy(leaks = listOf(
+                LightLeak(true, 0.160f, 0.130f, 0.260f, 0.230f, 35.0f, 0.850f, 0.420f, 0.850f, 0.000f, 1.000f, 0.433f, 0.000f, 0.600f),
+                LightLeak(false, 0.550f, 0.500f, 0.000f, 0.000f, 0.0f, 1.000f, 0.180f, 0.700f, 0.200f, 1.000f, 0.500f, 0.000f, 0.300f),
+            )),
+        preset("leak_night_amber_torch", "Night - Amber Torch", FilterCategory.LIGHT_LEAKS, 0xFFFFB759, 0xFF2F5371,
+            0.16f, 0.24f, -0.160f, 0.50f, 0.50f,
+            floatArrayOf(0.8946f, -0.0211f, -0.0434f, 0.0000f, 23.4395f, -0.0029f, 0.8511f, 0.0049f, 0.0000f, 18.5196f, -0.0069f, -0.0225f, 0.8631f, 0.0000f, 27.8508f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f))
+            .copy(leaks = listOf(
+                LightLeak(true, 0.115f, 0.540f, 0.265f, 0.240f, 15.0f, 0.850f, 0.500f, 0.850f, 0.150f, 1.000f, 0.567f, 0.000f, 0.650f),
+                LightLeak(false, 0.600f, 0.480f, 0.000f, 0.500f, 0.0f, 1.000f, 0.180f, 0.800f, 0.100f, 1.000f, 0.583f, 0.000f, 0.380f),
+            )),
+        preset("leak_night_cyan_blue", "Night - Cyan Blue", FilterCategory.LIGHT_LEAKS, 0xFF59DEFF, 0xFF2F5371,
+            0.16f, 0.24f, -0.160f, 0.50f, 0.50f,
+            floatArrayOf(0.8946f, -0.0211f, -0.0434f, 0.0000f, 23.4395f, -0.0029f, 0.8511f, 0.0049f, 0.0000f, 18.5196f, -0.0069f, -0.0225f, 0.8631f, 0.0000f, 27.8508f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f))
+            .copy(leaks = listOf(
+                LightLeak(true, 0.860f, 0.160f, 0.260f, 0.260f, -30.0f, 0.850f, 0.480f, -0.800f, 0.000f, 0.000f, 0.800f, 1.000f, 0.650f),
+                LightLeak(false, 0.350f, 0.600f, 0.700f, 0.000f, 0.0f, 1.000f, 0.150f, -0.750f, 0.000f, 0.000f, 0.750f, 1.000f, 0.380f),
+            )),
+        preset("leak_night_magenta_glow", "Night - Magenta Glow", FilterCategory.LIGHT_LEAKS, 0xFFFF59F1, 0xFF2F5371,
+            0.16f, 0.24f, -0.160f, 0.50f, 0.50f,
+            floatArrayOf(0.8946f, -0.0211f, -0.0434f, 0.0000f, 23.4395f, -0.0029f, 0.8511f, 0.0049f, 0.0000f, 18.5196f, -0.0069f, -0.0225f, 0.8631f, 0.0000f, 27.8508f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f))
+            .copy(leaks = listOf(
+                LightLeak(true, 0.850f, 0.870f, 0.270f, 0.250f, -30.0f, 0.850f, 0.480f, 0.200f, 0.600f, 1.000f, 0.000f, 0.917f, 0.650f),
+                LightLeak(false, 0.300f, 0.450f, 0.750f, 1.000f, 0.0f, 1.000f, 0.150f, 0.150f, 0.500f, 1.000f, 0.000f, 1.000f, 0.380f),
+            )),
+        preset("leak_night_neon_red", "Night - Neon Red", FilterCategory.LIGHT_LEAKS, 0xFFFF5F59, 0xFF2F5371,
+            0.16f, 0.24f, -0.160f, 0.50f, 0.50f,
+            floatArrayOf(0.8946f, -0.0211f, -0.0434f, 0.0000f, 23.4395f, -0.0029f, 0.8511f, 0.0049f, 0.0000f, 18.5196f, -0.0069f, -0.0225f, 0.8631f, 0.0000f, 27.8508f, 0.0000f, 0.0000f, 0.0000f, 1.0000f, 0.0000f))
+            .copy(leaks = listOf(
+                LightLeak(true, 0.165f, 0.870f, 0.285f, 0.250f, 30.0f, 0.850f, 0.500f, 0.750f, 0.200f, 1.000f, 0.033f, 0.000f, 0.700f),
+                LightLeak(false, 0.600f, 0.550f, 0.000f, 0.850f, 0.0f, 1.000f, 0.160f, 0.650f, 0.150f, 1.000f, 0.000f, 0.000f, 0.400f),
+            )),
     )
 }

@@ -3,6 +3,8 @@ package com.example.camera
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Matrix
 import android.os.Build
 import androidx.exifinterface.media.ExifInterface
@@ -10,6 +12,7 @@ import com.example.data.VaultStore
 import com.example.model.CameraFilter
 import com.example.model.CapturedPhoto
 import com.example.model.FilterCatalog
+import com.example.model.Geometry
 import com.example.model.WatermarkConfig
 import com.example.model.WatermarkStyle
 import kotlinx.coroutines.Dispatchers
@@ -29,8 +32,10 @@ data class EditRecipe(
     val filter: CameraFilter = FilterCatalog.DEFAULT_FILTER,
     val intensity: Float = 1f,
     val watermark: WatermarkConfig? = null,
+    val geometry: Geometry = Geometry(),
+    val polaroid: Polaroid? = null,
 ) {
-    val changesNothing get() = values.isNeutral && watermark == null &&
+    val changesNothing get() = values.isNeutral && watermark == null && polaroid == null && geometry.isUnchanged &&
         (filter.id == FilterCatalog.DEFAULT_FILTER.id || intensity <= 0.01f)
 }
 
@@ -67,11 +72,43 @@ class PhotoEditor(private val context: Context) {
             .also { if (it !== decoded) decoded.recycle() }
     }
 
+    /** Turned, mirrored and cropped; the same bitmap if there is nothing to do. */
+    private fun shape(source: Bitmap, geometry: Geometry): Bitmap {
+        if (geometry.isUnchanged) return source
+        val across = geometry.turns % 2 != 0
+        val turnedWidth = if (across) source.height else source.width
+        val turnedHeight = if (across) source.width else source.height
+        val box = geometry.crop
+        val left = (box.left * turnedWidth).roundToInt().coerceIn(0, turnedWidth - 1)
+        val top = (box.top * turnedHeight).roundToInt().coerceIn(0, turnedHeight - 1)
+        val width = (box.width * turnedWidth).roundToInt().coerceIn(1, turnedWidth - left)
+        val height = (box.height * turnedHeight).roundToInt().coerceIn(1, turnedHeight - top)
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.translate(-left.toFloat(), -top.toFloat())
+        canvas.translate(turnedWidth / 2f, turnedHeight / 2f)
+        canvas.rotate(geometry.turns * 90f)
+        if (geometry.mirrored) canvas.scale(-1f, 1f)
+        canvas.drawBitmap(source, -source.width / 2f, -source.height / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
+        return out
+    }
+
     /**
-     * Applies [recipe] to [bitmap], changing it in place. The frame watermark needs more room,
-     * so use the bitmap returned.
+     * Applies [recipe] to [source], which may be changed. Cropping and frames make new bitmaps,
+     * so use the one returned; [source] is left for the caller to recycle.
      */
-    fun render(bitmap: Bitmap, recipe: EditRecipe, photo: CapturedPhoto): Bitmap {
+    fun render(source: Bitmap, recipe: EditRecipe, photo: CapturedPhoto): Bitmap {
+        val shaped = shape(source, recipe.geometry)
+        val marked = adjust(shaped, recipe, photo)
+        val polaroid = recipe.polaroid
+        val framed = if (polaroid != null) PolaroidFrame.add(context, marked, polaroid) else marked
+        if (marked !== shaped && marked !== framed) marked.recycle()
+        if (shaped !== source && shaped !== framed) shaped.recycle()
+        return framed
+    }
+
+    /** Sliders, filter and watermark, in place except for the watermark's frame style. */
+    private fun adjust(bitmap: Bitmap, recipe: EditRecipe, photo: CapturedPhoto): Bitmap {
         val width = bitmap.width
         val height = bitmap.height
         val shrink = min(1f, SMALL_SIDE.toFloat() / max(width, height))

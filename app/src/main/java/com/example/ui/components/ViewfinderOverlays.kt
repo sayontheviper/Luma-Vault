@@ -1,5 +1,15 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
+import com.example.model.LightLeak
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -77,6 +87,8 @@ fun ViewfinderOverlays(
     focusY: Float,
     showFocusReticle: Boolean,
     shutterPulseAlpha: Float,
+    leaks: List<LightLeak>,
+    leakStrength: Float,
     modifier: Modifier = Modifier,
 ) {
     val reticleScale by animateFloatAsState(
@@ -85,8 +97,20 @@ fun ViewfinderOverlays(
         label = "focus_scale",
     )
 
+    // A small picture of the light alone, stretched over the frame
+    val glow = remember(leaks, leakStrength, aspectRatio) { if (leaks.isEmpty()) null else glowOf(leaks, leakStrength) }
+
     Canvas(modifier = modifier.fillMaxSize()) {
         val frame = computeRatioFrame(size.width, size.height, aspectRatio)
+
+        glow?.let {
+            drawImage(
+                image = it,
+                dstOffset = IntOffset(frame.left.roundToInt(), frame.top.roundToInt()),
+                dstSize = IntSize(frame.width.roundToInt(), frame.height.roundToInt()),
+                blendMode = BlendMode.Screen,
+            )
+        }
 
         // 1. Dark letterbox mask outside active aspect ratio
         if (aspectRatio != AspectRatioOption.FULL) {
@@ -429,3 +453,16 @@ private fun DrawScope.drawGoldenSpiral(
         dir++
     }
 }
+
+private fun glowOf(leaks: List<LightLeak>, strength: Float): ImageBitmap {
+    val width = 72
+    val height = 96
+    val light = FloatArray(3)
+    val pixels = IntArray(width * height) { i ->
+        light.fill(0f)
+        for (leak in leaks) leak.light(light, leak.weight(i % width + 0.5f, i / width + 0.5f, width, height) * strength)
+        AndroidColor.rgb(light[0].roundToInt(), light[1].roundToInt(), light[2].roundToInt())
+    }
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+

@@ -1,5 +1,6 @@
 package com.example.camera
 
+import com.example.model.LightLeak
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -17,6 +18,7 @@ class LutEngine(
     vignetteAmount: Float,
     vignetteMidpoint: Float,
     vignetteFeather: Float,
+    private val leaks: List<LightLeak> = emptyList(),
 ) {
     init {
         require(lut.size == SIZE * SIZE * SIZE * 3) { "Unexpected LUT size ${lut.size}" }
@@ -38,6 +40,7 @@ class LutEngine(
         val halfW = width / 2f
         val halfH = height / 2f
         var i = 0
+        val lit = FloatArray(3)
         for (y in top until top + rows) {
             val dy = (y - halfH) / halfH
             for (x in 0 until width) {
@@ -54,6 +57,16 @@ class LutEngine(
                 var outR = r + (sample(base, tr, tg, tb) - r) * mix
                 var outG = g + (sample(base + 1, tr, tg, tb) - g) * mix
                 var outB = b + (sample(base + 2, tr, tg, tb) - b) * mix
+
+                if (leaks.isNotEmpty()) {
+                    lit[0] = outR
+                    lit[1] = outG
+                    lit[2] = outB
+                    for (leak in leaks) leak.light(lit, leak.weight(x + 0.5f, y + 0.5f, width, height) * mix)
+                    outR = lit[0]
+                    outG = lit[1]
+                    outB = lit[2]
+                }
 
                 if (vignette != 0f) {
                     val dx = (x - halfW) / halfW

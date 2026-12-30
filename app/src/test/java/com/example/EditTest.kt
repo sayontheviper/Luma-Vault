@@ -2,7 +2,10 @@ package com.example
 
 import com.example.camera.EditValues
 import com.example.camera.PhotoEdit
+import com.example.model.CropBox
 import com.example.model.FilterUsage
+import com.example.model.Geometry
+import com.example.model.LightLeak
 import com.example.model.SpiralGuide
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -98,5 +101,43 @@ class EditTest {
         val other = SpiralGuide().turned().otherWay()
         assertEquals(other, SpiralGuide.decode(other.encode()))
         assertEquals(SpiralGuide(), SpiralGuide.decode(null) ?: SpiralGuide.fromOldOrientation(0))
+    }
+
+    @Test
+    fun turningAndFlippingUndoThemselves() {
+        val start = Geometry(crop = CropBox(0.1f, 0.2f, 0.6f, 0.9f))
+        fun same(a: Geometry, b: Geometry) {
+            assertEquals(a.turns, b.turns)
+            assertEquals(a.mirrored, b.mirrored)
+            assertEquals(a.crop.left, b.crop.left, 1e-5f)
+            assertEquals(a.crop.top, b.crop.top, 1e-5f)
+            assertEquals(a.crop.right, b.crop.right, 1e-5f)
+            assertEquals(a.crop.bottom, b.crop.bottom, 1e-5f)
+        }
+        same(start, start.rotated().rotated().rotated().rotated())
+        same(start, start.flippedAcross().flippedAcross())
+        same(start, start.rotated().flippedUpDown().flippedUpDown().rotated().rotated().rotated())
+    }
+
+    @Test
+    fun cropBoxStaysInsideAndKeepsItsShape() {
+        val moved = CropBox(0.2f, 0.2f, 0.8f, 0.8f).moved(5f, -5f)
+        assertEquals(1f, moved.right, 1e-5f)
+        assertEquals(0f, moved.top, 1e-5f)
+        for ((dx, dy) in listOf(2f to 0f, -2f to -2f, 0.1f to 0.4f)) {
+            val box = CropBox.centred(0.5f).dragged(leftSide = false, topSide = false, dx = dx, dy = dy, ratio = 0.5f)
+            assertEquals(0.5f, box.width / box.height, 1e-4f)
+            assertTrue("$box", box.left >= -1e-5f && box.top >= -1e-5f && box.right <= 1.00001f && box.bottom <= 1.00001f)
+        }
+    }
+
+    @Test
+    fun leaksLightTheirCornerAndLeaveTheFarOne() {
+        val hot = LightLeak(true, 0.9f, 0.1f, 0.3f, 0.3f, 0f, 0.8f, 0.4f, 0.8f, 0f, 1f, 0.7f, 0f, 0.6f)
+        assertTrue(hot.weight(90f, 10f, 100, 100) > 0.9f)
+        assertEquals(0f, hot.weight(10f, 90f, 100, 100), 0f)
+        val pixel = floatArrayOf(20f, 20f, 20f)
+        hot.light(pixel, 1f)
+        assertTrue(pixel[0] > 100f && pixel[0] > pixel[2])
     }
 }
