@@ -58,6 +58,9 @@ class PhotoEditor(private val context: Context) {
             }
         }
         val decoded = open().use { BitmapFactory.decodeStream(it, null, options) } ?: error("The photo can't be read")
+        // Scaling while decoding tags the bitmap with a density, and a Canvas would then shrink
+        // it again wherever it is drawn (into a frame or a crop). Pixels are all that matter here.
+        decoded.density = Bitmap.DENSITY_NONE
 
         // Photos are saved upright, except an original kept when memory ran short
         val exif = runCatching { open().use { ExifInterface(it) } }.getOrNull()

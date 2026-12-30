@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.ui.components.GlassLabel
+import com.example.ui.components.GlassPill
+import com.example.ui.components.GlassStrip
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -8,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +27,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.model.CropBox
 import com.example.model.Geometry
-import com.example.ui.theme.IvoryWhite
 import com.example.ui.theme.LumaGoldBright
 import com.example.ui.theme.SilverText
 import kotlin.math.abs
@@ -52,20 +53,16 @@ internal fun CropControls(
     onGeometry: (Geometry) -> Unit,
     onShape: (Float?) -> Unit,
 ) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = { onShape(null); onGeometry(geometry.rotated()) }, modifier = Modifier.testTag("edit_rotate")) {
-            Text("Rotate", color = IvoryWhite)
-        }
-        TextButton(onClick = { onGeometry(geometry.flippedAcross()) }) { Text("Flip ↔", color = IvoryWhite) }
-        TextButton(onClick = { onGeometry(geometry.flippedUpDown()) }) { Text("Flip ↕", color = IvoryWhite) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GlassPill("Rotate", { onShape(null); onGeometry(geometry.rotated()) }, Modifier.testTag("edit_rotate"))
+        GlassPill("Flip ↔", { onGeometry(geometry.flippedAcross()) })
+        GlassPill("Flip ↕", { onGeometry(geometry.flippedUpDown()) })
     }
-    Row(Modifier.horizontalScroll(rememberScrollState())) {
-        CROP_SHAPES.forEach { (label, ratio) ->
-            TextButton(onClick = { onShape(ratio) }) {
-                Text(label, color = if (ratio == shape) LumaGoldBright else SilverText)
-            }
-        }
-    }
+    GlassStrip(
+        items = CROP_SHAPES,
+        selected = CROP_SHAPES.firstOrNull { it.second == shape },
+        onSelect = { onShape(it.second) },
+    ) { (label, _), chosen -> GlassLabel(label, chosen) }
     Text("Drag a corner to size the box, or drag inside it to move it.", color = SilverText)
 }
 
