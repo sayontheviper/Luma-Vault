@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.camera.Fade
 import com.example.camera.EditValues
 import com.example.camera.PhotoEdit
 import com.example.model.CropBox
@@ -139,5 +140,17 @@ class EditTest {
         val pixel = floatArrayOf(20f, 20f, 20f)
         hot.light(pixel, 1f)
         assertTrue(pixel[0] > 100f && pixel[0] > pixel[2])
+    }
+
+    @Test
+    fun `fade lifts blacks, softens whites and leaves alpha`() {
+        val pixels = intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt(), 0x80FF0000.toInt())
+        Fade(0).apply(pixels, 3)
+        assertEquals(0xFF000000.toInt(), pixels[0])
+        Fade(100).apply(pixels, 3)
+        assertEquals(0xFF3E3E3E.toInt(), pixels[0])
+        assertEquals(0xFFF1F1F1.toInt(), pixels[1])
+        assertEquals(0x80, pixels[2] ushr 24)
+        assertTrue(pixels[2] and 255 > 62)
     }
 }
