@@ -28,7 +28,6 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BrandingWatermark
@@ -217,7 +216,7 @@ fun PhotoEditorScreen(
     val arrived = remember { MutableTransitionState(false) }.apply { targetState = true }
     // Remembered: a new one on every slider step would redraw the whole screen
     val base = MaterialTheme.typography
-    val typography = remember(base) { base.sansSerif() }
+    val typography = remember(base) { base.untracked() }
 
     MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = typography) {
     Box(
@@ -477,8 +476,8 @@ private fun SheetRow(text: String, colour: Color, tag: String, onClick: () -> Un
     }
 }
 
-private fun Typography.sansSerif(): Typography {
-    fun TextStyle.plain() = copy(fontFamily = FontFamily.SansSerif, letterSpacing = 0.sp)
+private fun Typography.untracked(): Typography {
+    fun TextStyle.plain() = copy(letterSpacing = 0.sp)
     return copy(
         bodyLarge = bodyLarge.plain(),
         bodyMedium = bodyMedium.plain(),
