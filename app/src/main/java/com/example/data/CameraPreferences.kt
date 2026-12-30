@@ -18,6 +18,7 @@ import com.example.model.PhotoProcessingProfile
 import com.example.model.ColorPalette
 import com.example.model.ColorStyle
 import com.example.model.FilterUsage
+import com.example.model.SpiralGuide
 import com.example.model.ResolutionMode
 import com.example.ui.theme.AccentTheme
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +34,7 @@ data class StoredCameraPrefs(
     val processingProfile: PhotoProcessingProfile = PhotoProcessingProfile.CRISP_25MP,
     val gridStyle: GridOverlayStyle = GridOverlayStyle.THIRDS,
     val guideOrientation: Int = 0,
+    val spiral: SpiralGuide = SpiralGuide(),
     val showHorizonLevel: Boolean = true,
     val addWatermark: Boolean = false,
     val watermark: WatermarkConfig = WatermarkConfig(),
@@ -59,6 +61,7 @@ class CameraPreferences(private val context: Context) {
         val PROFILE = stringPreferencesKey("processing_profile")
         val GRID = stringPreferencesKey("grid_style")
         val GUIDE_ORIENTATION = intPreferencesKey("guide_orientation")
+        val SPIRAL = stringPreferencesKey("spiral_guide")
         val HORIZON = booleanPreferencesKey("show_horizon_level")
         val WATERMARK = booleanPreferencesKey("add_watermark")
         val WM_STYLE = stringPreferencesKey("watermark_style")
@@ -102,6 +105,8 @@ class CameraPreferences(private val context: Context) {
                 GridOverlayStyle.entries.firstOrNull { it.name == name }
             } ?: GridOverlayStyle.THIRDS,
             guideOrientation = (prefs[Keys.GUIDE_ORIENTATION] ?: 0).coerceIn(0, 3),
+            spiral = SpiralGuide.decode(prefs[Keys.SPIRAL])
+                ?: SpiralGuide.fromOldOrientation(prefs[Keys.GUIDE_ORIENTATION] ?: 0),
             showHorizonLevel = prefs[Keys.HORIZON] ?: true,
             addWatermark = prefs[Keys.WATERMARK] ?: false,
             watermark = WatermarkConfig(
@@ -166,6 +171,10 @@ class CameraPreferences(private val context: Context) {
 
     suspend fun setGuideOrientation(orientation: Int) {
         context.lumaDataStore.edit { it[Keys.GUIDE_ORIENTATION] = orientation.coerceIn(0, 3) }
+    }
+
+    suspend fun setSpiral(spiral: SpiralGuide) {
+        context.lumaDataStore.edit { it[Keys.SPIRAL] = spiral.encode() }
     }
 
     suspend fun setShowHorizonLevel(enabled: Boolean) {
