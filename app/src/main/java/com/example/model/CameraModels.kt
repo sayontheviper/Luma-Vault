@@ -157,6 +157,10 @@ data class CameraUiState(
     val vaultFocals: Map<android.net.Uri, Int> = emptyMap(),
     /** Thumbnails across the vault grid, as last pinched. */
     val vaultColumns: Int = 5,
+    /** Photos are being copied in from the phone. */
+    val importing: Boolean = false,
+    /** The one just imported, waiting to be opened in the editor. */
+    val importedPhoto: CapturedPhoto? = null,
     /** The unfinished shot open in the gallery, if any. */
     val openedJob: Long? = null,
     val lighting: LightingMode = LightingMode.OFF,

@@ -1,5 +1,7 @@
 package com.example.camera
 
+import android.net.Uri
+import java.util.concurrent.ConcurrentHashMap
 import com.example.model.canFade
 import android.graphics.RectF
 import android.content.Context
@@ -180,7 +182,7 @@ class PhotoEditor(private val context: Context) {
         }
 
         val config = recipe.watermark ?: return bitmap
-        val time = Date(photo.dateAddedSec * 1000)
+        val time = takenAt(photo)
         if (config.style != WatermarkStyle.FRAME) {
             Watermark.draw(context, bitmap, config, time)
             return bitmap
@@ -230,6 +232,18 @@ class PhotoEditor(private val context: Context) {
                 bitmap.recycle()
             }
         }
+
+    private val taken = ConcurrentHashMap<Uri, Date>()
+
+    /** When the picture was shot, if the file says; otherwise when it joined the vault. */
+    private fun takenAt(photo: CapturedPhoto): Date = taken.getOrPut(photo.uri) {
+        runCatching {
+            val written = context.contentResolver.openInputStream(photo.uri)!!.use {
+                ExifInterface(it).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+            }
+            SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).parse(written!!)!!
+        }.getOrDefault(Date(photo.dateAddedSec * 1000))
+    }
 
     /** Keeps the shooting details, so searching by lens still finds the copy. */
     private fun copyExif(photo: CapturedPhoto, target: File) {

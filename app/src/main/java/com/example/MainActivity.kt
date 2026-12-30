@@ -176,6 +176,10 @@ class MainActivity : ComponentActivity() {
                             onDelete = viewModel::deletePhoto,
                             onBackToCamera = viewModel::closeGallery,
                             savedColumns = uiState.vaultColumns,
+                            importing = uiState.importing,
+                            imported = uiState.importedPhoto,
+                            onImport = viewModel::importPhotos,
+                            onImportedOpened = viewModel::importedPhotoOpened,
                             onColumnsChange = viewModel::setVaultColumns,
                             editor = { photo, close ->
                                 PhotoEditorScreen(

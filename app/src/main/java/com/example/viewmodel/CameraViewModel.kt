@@ -1,5 +1,7 @@
 package com.example.viewmodel
 
+import android.util.Log
+import com.example.data.PhotoImport
 import android.graphics.Bitmap
 import com.example.data.PhotoVersions
 import kotlinx.coroutines.withContext
@@ -859,7 +861,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun closeGallery() {
-        _uiState.update { it.copy(showGallery = false, selectedGalleryPhoto = null, openedJob = null) }
+        _uiState.update { it.copy(showGallery = false, selectedGalleryPhoto = null, openedJob = null, importedPhoto = null) }
     }
 
     fun sharePhotos(photos: List<CapturedPhoto>) {
@@ -923,6 +925,48 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /** Copies pictures from the phone into the vault; a single one then opens in the editor. */
+    fun importPhotos(uris: List<Uri>) {
+        if (uris.isEmpty() || _uiState.value.importing) return
+        _uiState.update { it.copy(importing = true) }
+        viewModelScope.launch {
+            val added = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    try {
+                        PhotoImport.copy(appContext, uri)
+                    } catch (e: Exception) {
+                        Log.w("CameraViewModel", "Couldn't import a photo", e)
+                        null
+                    } catch (e: OutOfMemoryError) {
+                        Log.w("CameraViewModel", "A photo was too large to import", e)
+                        null
+                    }
+                }
+            }
+            val items = galleryRepo.loadVaultPhotos()
+            val open = if (uris.size == 1) items.firstOrNull { it.uri == added.firstOrNull() } else null
+            _uiState.update {
+                it.copy(
+                    vaultPhotos = items,
+                    lastCapturedPhoto = items.firstOrNull(),
+                    importing = false,
+                    importedPhoto = if (it.showGallery) open else null,
+                )
+            }
+            val failed = uris.size - added.size
+            val message = when {
+                failed == 0 -> if (added.size == 1) "Photo imported" else "${added.size} photos imported"
+                added.isEmpty() -> "Couldn't import"
+                else -> "${added.size} imported, $failed couldn't be"
+            }
+            Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun importedPhotoOpened() {
+        _uiState.update { it.copy(importedPhoto = null) }
     }
 
     fun setVaultColumns(columns: Int) {

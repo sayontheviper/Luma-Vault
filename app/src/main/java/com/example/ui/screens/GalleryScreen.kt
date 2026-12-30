@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import com.example.ui.components.GlassPill
+import com.example.ui.components.IosSpinner
 import com.example.ui.components.photoRequest
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
@@ -131,10 +137,25 @@ fun GalleryScreen(
     onBackToCamera: () -> Unit,
     savedColumns: Int,
     onColumnsChange: (Int) -> Unit,
+    importing: Boolean,
+    imported: CapturedPhoto?,
+    onImport: (List<Uri>) -> Unit,
+    onImportedOpened: () -> Unit,
     editor: @Composable (CapturedPhoto, close: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var editing by remember { mutableStateOf<CapturedPhoto?>(null) }
+    // The phone's own photo picker, which needs no permission
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { onImport(it) }
+    fun pick() = picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    LaunchedEffect(imported) {
+        val photo = imported ?: return@LaunchedEffect
+        if (editing == null) {
+            onSelectPhoto(photo)
+            editing = photo
+        }
+        onImportedOpened()
+    }
     var pendingDelete by remember { mutableStateOf<CapturedPhoto?>(null) }
     // Kept here so that the grid is where it was left after looking at a photo
     val gridState = rememberLazyGridState()
@@ -260,6 +281,18 @@ fun GalleryScreen(
                                 color = LumaGoldBright,
                             )
                         }
+                        if (importing) {
+                            IosSpinner(Modifier.padding(8.dp))
+                        } else {
+                            IconButton(
+                                onClick = { pick() },
+                                modifier = Modifier
+                                    .testTag("vault_import")
+                                    .semantics { contentDescription = "Import photos from device" },
+                            ) {
+                                Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, tint = IvoryWhite)
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 if (searching) filter = VaultFilter()
@@ -322,6 +355,8 @@ fun GalleryScreen(
                                 color = SilverText,
                                 textAlign = TextAlign.Center,
                             )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            GlassPill("Import from device", { pick() }, enabled = !importing)
                         }
                     }
                 } else {
