@@ -563,6 +563,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(filterIntensity = intensity.coerceIn(0f, 1f)) }
     }
 
+    fun setFilterFade(fade: Int) {
+        _uiState.update { it.copy(filterFade = fade.coerceIn(0, 100)) }
+    }
+
     private var paletteSave: kotlinx.coroutines.Job? = null
 
     fun setPalette(palette: ColorPalette) {
@@ -794,6 +798,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         palette = state.palette,
         filter = state.selectedFilter,
         filterIntensity = state.filterIntensity,
+        filterFade = state.filterFade,
         // The watermark and photo details should name the focal length actually framed
         activeLens = state.activeLens?.copy(equiv35mm = state.focalEquivalent),
         addWatermark = state.addWatermark,

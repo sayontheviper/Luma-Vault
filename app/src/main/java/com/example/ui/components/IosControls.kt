@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.ui.draw.alpha
 import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
@@ -126,6 +127,7 @@ fun IosSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier,
     origin: Float = valueRange.start,
+    enabled: Boolean = true,
 ) {
     val span = valueRange.endInclusive - valueRange.start
     var width by remember { mutableFloatStateOf(1f) }
@@ -153,6 +155,7 @@ fun IosSlider(
         modifier
             .fillMaxWidth()
             .height(38.dp)
+            .alpha(if (enabled) 1f else 0.4f)
             .onSizeChanged { width = it.width.toFloat() }
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(value, valueRange)
@@ -160,6 +163,7 @@ fun IosSlider(
             }
             .draggable(
                 state = dragging,
+                enabled = enabled,
                 orientation = Orientation.Horizontal,
                 onDragStarted = {
                     raw = current

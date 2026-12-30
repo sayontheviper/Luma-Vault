@@ -1,5 +1,6 @@
 package com.example.camera
 
+import com.example.model.canFade
 import android.graphics.RectF
 import android.content.Context
 import android.graphics.Bitmap
@@ -13,7 +14,6 @@ import com.example.data.VaultStore
 import com.example.model.CameraFilter
 import com.example.model.CapturedPhoto
 import com.example.model.FilterCatalog
-import com.example.model.FilterCategory
 import com.example.model.Geometry
 import com.example.model.WatermarkConfig
 import com.example.model.WatermarkStyle
@@ -39,16 +39,12 @@ data class EditRecipe(
     val geometry: Geometry = Geometry(),
     val polaroid: Polaroid? = null,
 ) {
-    val canFade get() = filter.category in FADING_LOOKS
+    val canFade get() = filter.canFade
     /** The fade that applies to the chosen filter. */
     val fading get() = if (canFade) fade else 0
 
     val changesNothing get() = values.isNeutral && watermark == null && polaroid == null && geometry.isUnchanged &&
         (filter.id == FilterCatalog.DEFAULT_FILTER.id || intensity <= 0.01f) && fading == 0
-
-    private companion object {
-        val FADING_LOOKS = setOf(FilterCategory.INSTANT, FilterCategory.INSTANT_FILM, FilterCategory.LIGHT_LEAKS)
-    }
 }
 
 /** Loads a saved photo, applies an [EditRecipe] and saves the result as a new photo. */

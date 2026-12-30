@@ -198,6 +198,22 @@ class Fade(amount: Int) {
     private val colour = 1f - 0.35f * strength
     private val levels = IntArray(256) { (62f * strength + it * (1f - 76f * strength / 255f) + 0.5f).toInt().coerceIn(0, 255) }
 
+    /** The same wash as a 4x5 colour matrix, for drawing over the live viewfinder. */
+    fun matrix(): FloatArray {
+        val gain = 1f - 76f * strength / 255f
+        val lift = 62f * strength
+        val grey = floatArrayOf(0.2126f, 0.7152f, 0.0722f)
+        val out = FloatArray(20)
+        for (row in 0 until 3) {
+            for (column in 0 until 3) {
+                out[row * 5 + column] = gain * ((1f - colour) * grey[column] + if (row == column) colour else 0f)
+            }
+            out[row * 5 + 4] = lift
+        }
+        out[18] = 1f
+        return out
+    }
+
     /** Fades the first [count] of [pixels] where they lie. */
     fun apply(pixels: IntArray, count: Int) {
         if (strength == 0f) return

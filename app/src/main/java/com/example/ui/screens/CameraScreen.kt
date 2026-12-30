@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import com.example.camera.Fade
+import com.example.model.canFade
+import com.example.ui.components.IosSlider
 import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Flip
 import androidx.compose.material3.IconButton
@@ -70,8 +73,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -105,7 +106,6 @@ import com.example.ui.components.StylesPanel
 import com.example.ui.components.TopControlBar
 import com.example.ui.components.ViewfinderOverlays
 import com.example.ui.components.liquidGlass
-import com.example.ui.theme.LumaGold
 import com.example.ui.theme.LumaGoldBright
 import com.example.ui.theme.ObsidianBlack
 import com.example.viewmodel.CameraViewModel
@@ -126,10 +126,12 @@ fun CameraScreen(
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
+    val fading = if (uiState.selectedFilter.canFade) uiState.filterFade else 0
+
     // Economy mode shows the camera on its own surface, which is far lighter to draw. Colour
     // effects can only be laid over the other kind, so that is used while one is on.
     val tinted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (!uiState.palette.isNeutral ||
-        (uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id && uiState.filterIntensity > 0.01f))
+        (uiState.selectedFilter.id != FilterCatalog.DEFAULT_FILTER.id && uiState.filterIntensity > 0.01f) || fading > 0)
     val previewMode = if (uiState.economyMode && !tinted) {
         PreviewView.ImplementationMode.PERFORMANCE
     } else {
@@ -206,7 +208,7 @@ fun CameraScreen(
         ))
         }
     }
-    val previewEffect = remember(filterEffect, uiState.palette) {
+    val previewEffect = remember(filterEffect, uiState.palette, fading) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             null
         } else {
@@ -215,10 +217,15 @@ fun CameraScreen(
                     ColorMatrixColorFilter(uiState.palette.matrix())
                 )
             }
-            val combined = if (filterEffect != null && paletteEffect != null) {
+            var combined = if (filterEffect != null && paletteEffect != null) {
                 AndroidRenderEffect.createChainEffect(filterEffect, paletteEffect)
             } else {
                 filterEffect ?: paletteEffect
+            }
+            // The fade goes over the look, as it does on the saved photo
+            if (fading > 0) {
+                val wash = AndroidRenderEffect.createColorFilterEffect(ColorMatrixColorFilter(Fade(fading).matrix()))
+                combined = combined?.let { AndroidRenderEffect.createChainEffect(wash, it) } ?: wash
             }
             combined?.asComposeRenderEffect()
         }
@@ -336,6 +343,11 @@ fun CameraScreen(
                 )
             }
 
+            // Older phones can't recolour the preview, so the fade is a pale wash there
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && fading > 0) {
+                Box(Modifier.fillMaxSize().background(Color(0xFFD0D0D0).copy(alpha = 0.3f * fading / 100f)))
+            }
+
             // Grids, level and focus ring, drawn over the picture itself
             ViewfinderOverlays(
                 aspectRatio = uiState.aspectRatio,
@@ -350,7 +362,7 @@ fun CameraScreen(
                 showFocusReticle = uiState.showFocusReticle,
                 shutterPulseAlpha = shutterPulse.value,
                 leaks = uiState.selectedFilter.leaks,
-                leakStrength = uiState.filterIntensity,
+                leakStrength = uiState.filterIntensity * (1f - fading / 400f),
             )
         }
 
@@ -457,15 +469,11 @@ fun CameraScreen(
                             tint = LumaGoldBright,
                             modifier = Modifier.size(16.dp),
                         )
-                        Slider(
+                        IosSlider(
                             value = uiState.exposureCompensationIndex.toFloat(),
-                            onValueChange = { viewModel.setExposureCompensation(it.toInt()) },
+                            onValueChange = { viewModel.setExposureCompensation(it.roundToInt()) },
                             valueRange = uiState.exposureRangeMin.toFloat()..uiState.exposureRangeMax.toFloat(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = LumaGoldBright,
-                                activeTrackColor = LumaGold,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-                            ),
+                            origin = 0f,
                         )
                     }
                 }
@@ -516,12 +524,14 @@ fun CameraScreen(
                         selectedCategory = uiState.selectedCategory,
                         selectedFilter = uiState.selectedFilter,
                         intensity = uiState.filterIntensity,
+                        fade = uiState.filterFade,
                         favorites = uiState.favoriteFilters,
                         usage = uiState.filterUsage,
                         onToggleFavorite = viewModel::toggleFavorite,
                         onSelectCategory = viewModel::selectFilterCategory,
                         onSelectFilter = viewModel::selectFilter,
                         onIntensityChange = viewModel::setFilterIntensity,
+                        onFadeChange = viewModel::setFilterFade,
                         onClose = viewModel::closePanels,
                     )
                 }

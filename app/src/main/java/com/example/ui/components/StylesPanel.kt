@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import com.example.model.ColorPalette
 import com.example.model.ColorStyle
 import com.example.ui.theme.IvoryWhite
-import com.example.ui.theme.LumaGold
 import com.example.ui.theme.LumaGoldBright
 import com.example.ui.theme.LumaGoldSoft
 import com.example.ui.theme.SilverText
@@ -93,13 +90,12 @@ fun StylesPanel(
             )
 
             // Strength only means something for a style with a look of its own
-            Slider(
+            IosSlider(
                 value = palette.strength.toFloat(),
                 onValueChange = { onChange(palette.copy(strength = it.roundToInt())) },
                 valueRange = 0f..100f,
                 enabled = palette.style != ColorStyle.STANDARD,
-                modifier = Modifier.height(30.dp).testTag("style_strength"),
-                colors = SliderDefaults.colors(thumbColor = LumaGoldBright, activeTrackColor = LumaGold),
+                modifier = Modifier.testTag("style_strength"),
             )
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

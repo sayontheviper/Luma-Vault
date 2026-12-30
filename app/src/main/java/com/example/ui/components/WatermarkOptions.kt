@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -109,13 +108,7 @@ fun WatermarkOptions(
 
         if (config.style != WatermarkStyle.FRAME) {
             Text("Size", style = MaterialTheme.typography.labelSmall, color = SilverText)
-            if (!showSample) {
-                IosSlider(config.scale, { onChange(config.copy(scale = it)) }, 0.6f..1.8f)
-            } else Slider(
-                value = config.scale,
-                onValueChange = { onChange(config.copy(scale = it)) },
-                valueRange = 0.6f..1.8f,
-            )
+            IosSlider(config.scale, { onChange(config.copy(scale = it)) }, 0.6f..1.8f)
         }
 
         if (config.style == WatermarkStyle.IMAGE) {
