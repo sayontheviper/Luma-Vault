@@ -1,4 +1,6 @@
-What's new (the app shows the lines starting with "- Smoother sliders and a live preview that keeps up while you edit
+What's new (the app shows the lines starting with "- " in its update message; rewrite them for each release):
+
+- Smoother sliders and a live preview that keeps up while you edit
 - Edits now save in the background, so there is no waiting
 - Choose to save a copy or overwrite the original
 - The vault opens in 5 columns and remembers the size you pinch to
