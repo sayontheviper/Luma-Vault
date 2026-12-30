@@ -83,6 +83,11 @@ data class CameraFilter(
     override fun hashCode(): Int = id.hashCode()
 }
 
+/** Only the instant and light leak looks can be faded. */
+val CameraFilter.canFade: Boolean
+    get() = category == FilterCategory.INSTANT || category == FilterCategory.INSTANT_FILM ||
+        category == FilterCategory.LIGHT_LEAKS
+
 enum class LensType(val shortName: String) {
     ULTRA_WIDE("UW"),
     WIDE("W"),
@@ -201,6 +206,8 @@ data class CameraUiState(
     val updateNotes: List<String> = emptyList(),
     val selectedFilter: CameraFilter = FilterCatalog.DEFAULT_FILTER,
     val filterIntensity: Float = 1f,
+    /** 0 to 100, for the looks that can be faded. */
+    val filterFade: Int = 0,
     val palette: ColorPalette = ColorPalette(),
     val focusPointX: Float = 0.5f, // normalized 0..1
     val focusPointY: Float = 0.44f, // normalized 0..1

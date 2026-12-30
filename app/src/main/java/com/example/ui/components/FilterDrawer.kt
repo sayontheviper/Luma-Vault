@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import com.example.model.canFade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,7 +36,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
@@ -75,12 +75,14 @@ fun FilterDrawer(
     selectedCategory: FilterCategory,
     selectedFilter: CameraFilter,
     intensity: Float,
+    fade: Int,
     favorites: Set<String>,
     usage: Map<String, Int>,
     onToggleFavorite: (CameraFilter) -> Unit,
     onSelectCategory: (FilterCategory) -> Unit,
     onSelectFilter: (CameraFilter) -> Unit,
     onIntensityChange: (Float) -> Unit,
+    onFadeChange: (Int) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -228,22 +230,50 @@ fun FilterDrawer(
                     text = "INTENSITY",
                     style = MaterialTheme.typography.labelSmall,
                     color = SilverText,
+                    maxLines = 1,
+                    modifier = Modifier.width(66.dp),
                 )
-                Slider(
+                IosSlider(
                     value = intensity,
                     onValueChange = onIntensityChange,
                     valueRange = 0f..1f,
                     modifier = Modifier
                         .weight(1f)
                         .testTag("filter_intensity_slider"),
-                    colors = SliderDefaults.colors(
-                        thumbColor = LumaGoldBright,
-                        activeTrackColor = LumaGold,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-                    ),
                 )
                 Text(
                     text = "${(intensity * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LumaGoldBright,
+                    modifier = Modifier.width(40.dp),
+                )
+            }
+        }
+        if (selectedFilter.canFade) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "FADE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SilverText,
+                    // As wide as "INTENSITY", so the two sliders line up
+                    modifier = Modifier.width(66.dp),
+                )
+                IosSlider(
+                    value = fade.toFloat(),
+                    onValueChange = { onFadeChange(it.roundToInt()) },
+                    valueRange = 0f..100f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("filter_fade_slider"),
+                )
+                Text(
+                    text = "$fade%",
                     style = MaterialTheme.typography.labelMedium,
                     color = LumaGoldBright,
                     modifier = Modifier.width(40.dp),

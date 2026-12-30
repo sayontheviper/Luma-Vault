@@ -153,4 +153,15 @@ class EditTest {
         assertEquals(0x80, pixels[2] ushr 24)
         assertTrue(pixels[2] and 255 > 62)
     }
+
+    @Test
+    fun `the viewfinder matrix fades like the saved photo`() {
+        val m = Fade(60).matrix()
+        val pixels = intArrayOf(0xFFC86428.toInt())
+        Fade(60).apply(pixels, 1)
+        for (row in 0 until 3) {
+            val drawn = m[row * 5] * 200 + m[row * 5 + 1] * 100 + m[row * 5 + 2] * 40 + m[row * 5 + 4]
+            assertEquals(drawn, ((pixels[0] shr (16 - 8 * row)) and 255).toFloat(), 1.5f)
+        }
+    }
 }

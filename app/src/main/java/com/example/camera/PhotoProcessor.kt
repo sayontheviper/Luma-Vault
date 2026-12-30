@@ -1,5 +1,6 @@
 package com.example.camera
 
+import com.example.model.canFade
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
@@ -79,6 +80,7 @@ class PhotoProcessor(private val context: Context) {
         val palette: ColorPalette,
         val filter: CameraFilter,
         val filterIntensity: Float,
+        val filterFade: Int = 0,
         val activeLens: HardwareLens?,
         val addWatermark: Boolean,
         val watermark: WatermarkConfig = WatermarkConfig(),
@@ -557,7 +559,9 @@ class PhotoProcessor(private val context: Context) {
         } else {
             null
         }
-        if (!changesColour && engine == null) return
+        val fading = if (filter.canFade) request.filterFade else 0
+        val fade = Fade(fading)
+        if (!changesColour && engine == null && fading == 0) return
 
         val width = bitmap.width
         val stripRows = 64
@@ -567,6 +571,7 @@ class PhotoProcessor(private val context: Context) {
                 synchronized(bitmap) { bitmap.getPixels(pixels, 0, width, 0, top, width, rows) }
                 if (changesColour) applyMatrix(pixels, width * rows, m)
                 engine?.apply(pixels, top, rows)
+                fade.apply(pixels, width * rows)
                 synchronized(bitmap) { bitmap.setPixels(pixels, 0, width, 0, top, width, rows) }
             }
             process
