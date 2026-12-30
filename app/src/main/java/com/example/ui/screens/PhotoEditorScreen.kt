@@ -529,4 +529,7 @@ private fun Filters(
     if (recipe.filter.id != FilterCatalog.DEFAULT_FILTER.id) {
         Adjust("Intensity", (recipe.intensity * 100).roundToInt(), 0) { onChange(recipe.copy(intensity = it / 100f)) }
     }
+    if (recipe.canFade) {
+        Adjust("Fade", recipe.fade, 0) { onChange(recipe.copy(fade = it)) }
+    }
 }

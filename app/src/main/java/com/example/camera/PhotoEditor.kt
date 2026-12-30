@@ -13,6 +13,7 @@ import com.example.data.VaultStore
 import com.example.model.CameraFilter
 import com.example.model.CapturedPhoto
 import com.example.model.FilterCatalog
+import com.example.model.FilterCategory
 import com.example.model.Geometry
 import com.example.model.WatermarkConfig
 import com.example.model.WatermarkStyle
@@ -32,12 +33,22 @@ data class EditRecipe(
     val values: EditValues = EditValues(),
     val filter: CameraFilter = FilterCatalog.DEFAULT_FILTER,
     val intensity: Float = 1f,
+    /** 0 to 100; only the instant and light leak looks can be faded. */
+    val fade: Int = 0,
     val watermark: WatermarkConfig? = null,
     val geometry: Geometry = Geometry(),
     val polaroid: Polaroid? = null,
 ) {
+    val canFade get() = filter.category in FADING_LOOKS
+    /** The fade that applies to the chosen filter. */
+    val fading get() = if (canFade) fade else 0
+
     val changesNothing get() = values.isNeutral && watermark == null && polaroid == null && geometry.isUnchanged &&
-        (filter.id == FilterCatalog.DEFAULT_FILTER.id || intensity <= 0.01f)
+        (filter.id == FilterCatalog.DEFAULT_FILTER.id || intensity <= 0.01f) && fading == 0
+
+    private companion object {
+        val FADING_LOOKS = setOf(FilterCategory.INSTANT, FilterCategory.INSTANT_FILM, FilterCategory.LIGHT_LEAKS)
+    }
 }
 
 /** Loads a saved photo, applies an [EditRecipe] and saves the result as a new photo. */
@@ -143,7 +154,8 @@ class PhotoEditor(private val context: Context) {
             null
         }
 
-        if (engine != null || !recipe.values.isNeutral) {
+        val fade = Fade(recipe.fading)
+        if (engine != null || !recipe.values.isNeutral || recipe.fading > 0) {
             // Strips are edited in place, so the rows either side of each border are kept first
             val stripRows = 64
             val borders = HashMap<Int, IntArray>()
@@ -164,6 +176,7 @@ class PhotoEditor(private val context: Context) {
                     else src.copyInto(src, (rows + 1) * width, rows * width, (rows + 1) * width)
                     edit.apply(src, out, top, rows)
                     engine?.apply(out, top, rows)
+                    fade.apply(out, width * rows)
                     synchronized(bitmap) { bitmap.setPixels(out, 0, width, 0, top, width, rows) }
                 }
                 process
