@@ -59,6 +59,7 @@ enum class FilterCategory(val label: String, val about: String) {
     SMARTPHONE("Smartphone Style", "Looks in the manner of flagship phone cameras"),
     INSTANT_FILM("Instant Film", "Snapshot looks: flash, night, daylight and portrait"),
     INSTANT("Instant Classics", "Vintage instant prints: faded, warm, sepia and mono"),
+    LIGHT_LEAKS("Light Leaks", "Instant film with coloured light spilling in, by day or night"),
 }
 
 data class CameraFilter(
@@ -75,6 +76,8 @@ data class CameraFilter(
     val vignetteAmount: Float = 0f,
     val vignetteMidpoint: Float = 0.5f,
     val vignetteFeather: Float = 0.5f,
+    /** Coloured light laid over parts of the picture. */
+    val leaks: List<LightLeak> = emptyList(),
 ) {
     override fun equals(other: Any?): Boolean = other is CameraFilter && id == other.id
     override fun hashCode(): Int = id.hashCode()

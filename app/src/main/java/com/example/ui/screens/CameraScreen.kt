@@ -349,6 +349,8 @@ fun CameraScreen(
                 focusY = uiState.focusPointY,
                 showFocusReticle = uiState.showFocusReticle,
                 shutterPulseAlpha = shutterPulse.value,
+                leaks = uiState.selectedFilter.leaks,
+                leakStrength = uiState.filterIntensity,
             )
         }
 

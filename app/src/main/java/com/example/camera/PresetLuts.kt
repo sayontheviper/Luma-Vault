@@ -22,6 +22,7 @@ object PresetLuts {
         load(context, filter), width, height, intensity,
         filter.grainAmount, filter.grainSize,
         filter.vignetteAmount, filter.vignetteMidpoint, filter.vignetteFeather,
+        filter.leaks,
     )
 
     private const val PREVIEW_SHADER = """

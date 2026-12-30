@@ -49,6 +49,7 @@ import com.example.camera.EditRecipe
 import com.example.camera.EditValues
 import com.example.camera.PhotoEditor
 import com.example.model.CapturedPhoto
+import com.example.model.CropBox
 import com.example.model.FilterCatalog
 import com.example.model.FilterCategory
 import com.example.model.WatermarkConfig
@@ -65,13 +66,13 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private enum class EditTab(val label: String) {
-    FILTERS("Filters"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), WATERMARK("Watermark")
+    CROP("Crop"), FRAME("Frame"), FILTERS("Filters"), LIGHT("Light"), COLOR("Color"), EFFECTS("Effects"), DETAIL("Detail"), WATERMARK("Watermark")
 }
 
 /** The longest preview: enough for a phone screen, small enough to redraw as a slider moves. */
 private const val PREVIEW_PIXELS = 1_600_000L
 
-/** Filters, light, colour, effects, detail and watermark for a photo already taken. */
+/** Crop, frames, filters, light, colour, effects, detail and watermark for a photo already taken. */
 @Composable
 fun PhotoEditorScreen(
     photo: CapturedPhoto,
@@ -90,13 +91,22 @@ fun PhotoEditorScreen(
     var marked by remember { mutableStateOf(false) }
     val full = recipe.copy(watermark = if (marked) mark else null)
     var tab by remember { mutableStateOf(EditTab.FILTERS) }
+    // The shape the crop box is held to
+    var shape by remember { mutableStateOf<Float?>(null) }
+    val cropping = tab == EditTab.CROP
+    // While cropping, the whole picture is shown with the box over it
+    val preview = if (cropping) {
+        full.copy(geometry = full.geometry.copy(crop = CropBox()), polaroid = null, watermark = null)
+    } else {
+        full
+    }
 
     var before by remember { mutableStateOf<ImageBitmap?>(null) }
     var after by remember { mutableStateOf<ImageBitmap?>(null) }
     var comparing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
 
-    val latest by rememberUpdatedState(full)
+    val latest by rememberUpdatedState(preview)
     LaunchedEffect(photo.uri) {
         try {
             val source = editor.load(photo, PREVIEW_PIXELS)
@@ -137,6 +147,7 @@ fun PhotoEditorScreen(
                         recipe = EditRecipe()
                         marked = false
                         mark = watermark
+                        shape = null
                     },
                     enabled = !saving,
                 ) { Text("Reset", color = SilverText) }
@@ -153,8 +164,8 @@ fun PhotoEditorScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(Unit) {
-                    detectTapGestures(
+                .pointerInput(cropping) {
+                    if (!cropping) detectTapGestures(
                         onPress = {
                             comparing = true
                             tryAwaitRelease()
@@ -173,7 +184,15 @@ fun PhotoEditorScreen(
             } else {
                 CircularProgressIndicator(color = LumaGoldBright)
             }
-            Text(
+            if (cropping && shown != null) {
+                CropOverlay(
+                    box = recipe.geometry.crop,
+                    ratio = cropRatio(shape, shown.width, shown.height),
+                    pictureWidth = shown.width,
+                    pictureHeight = shown.height,
+                ) { recipe = recipe.copy(geometry = recipe.geometry.copy(crop = it)) }
+            }
+            if (!cropping) Text(
                 text = if (comparing) "ORIGINAL" else "Hold to compare",
                 style = MaterialTheme.typography.labelSmall,
                 color = IvoryWhite,
@@ -193,7 +212,7 @@ fun PhotoEditorScreen(
                 .background(ObsidianElevated)
                 .padding(bottom = 8.dp),
         ) {
-            Box(Modifier.fillMaxWidth().height(if (tab == EditTab.WATERMARK) 230.dp else 190.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (tab == EditTab.WATERMARK || tab == EditTab.FRAME) 230.dp else 190.dp)) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -205,6 +224,21 @@ fun PhotoEditorScreen(
                         recipe = recipe.copy(values = values)
                     }
                     when (tab) {
+                        EditTab.CROP -> CropControls(
+                            geometry = recipe.geometry,
+                            shape = shape,
+                            onGeometry = { recipe = recipe.copy(geometry = it) },
+                            onShape = { chosen ->
+                                shape = chosen
+                                // Fit a box of the new shape to the picture as it is turned
+                                val picture = after
+                                if (chosen != null && picture != null) {
+                                    val ratio = cropRatio(chosen, picture.width, picture.height)!!
+                                    recipe = recipe.copy(geometry = recipe.geometry.copy(crop = CropBox.centred(ratio)))
+                                }
+                            },
+                        )
+                        EditTab.FRAME -> FrameControls(recipe.polaroid) { recipe = recipe.copy(polaroid = it) }
                         EditTab.FILTERS -> Filters(recipe, favorites, usage) { recipe = it }
                         EditTab.LIGHT -> {
                             Adjust("Exposure", v.exposure) { set(v.copy(exposure = it)) }
