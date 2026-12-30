@@ -325,7 +325,7 @@ fun BottomControlDock(
                 val last = uiState.lastCapturedPhoto
                 if (last != null) {
                     AsyncImage(
-                        model = last.uri,
+                        model = photoRequest(last.uri),
                         contentDescription = "Latest Photo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

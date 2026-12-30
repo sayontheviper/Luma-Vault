@@ -142,7 +142,6 @@ fun IosSlider(
     }
     // Glides to a value that is set, and sticks to the finger while dragged
     val glided by animateFloatAsState(value, spring(stiffness = 500f), label = "slider")
-    val shown = if (held) value else glided
     val swell by animateFloatAsState(
         if (held) 1f else 0f,
         spring(dampingRatio = 0.55f, stiffness = 450f),
@@ -177,7 +176,8 @@ fun IosSlider(
         val round = CornerRadius(track / 2f)
         drawRoundRect(Color.White.copy(alpha = 0.18f), Offset(0f, middle - track / 2f), Size(size.width, track), round)
         val from = if (origin <= valueRange.start) 0f else at(origin)
-        val x = at(shown)
+        // Read while drawing, so a drag moves the knob at once
+        val x = at(if (held) raw else glided)
         drawRoundRect(accent, Offset(min(from, x), middle - track / 2f), Size(abs(x - from), track), round)
         if (origin > valueRange.start) {
             drawCircle(Color.White.copy(alpha = 0.55f), 2.dp.toPx(), Offset(at(origin), middle - 9.dp.toPx()))

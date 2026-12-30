@@ -43,4 +43,38 @@ object VaultStore {
         }
         return uri
     }
+
+    /**
+     * Writes [file] over the photo at [uri]. Returns false, leaving the photo as it was, if this
+     * app may not change it. If writing fails part way, the old picture is put back.
+     */
+    fun replace(context: Context, uri: Uri, file: File, width: Int, height: Int): Boolean {
+        val resolver = context.contentResolver
+        fun write(from: File) {
+            val out = resolver.openOutputStream(uri, "wt") ?: throw IllegalStateException("Could not open the photo")
+            out.use { to -> from.inputStream().use { it.copyTo(to) } }
+        }
+        val backup = File.createTempFile("luma_backup_", ".tmp", context.cacheDir)
+        try {
+            resolver.openInputStream(uri)!!.use { from -> backup.outputStream().use { from.copyTo(it) } }
+            try {
+                write(file)
+            } catch (e: SecurityException) {
+                return false
+            } catch (e: Exception) {
+                runCatching { write(backup) }
+                throw e
+            }
+        } finally {
+            backup.delete()
+        }
+        runCatching {
+            val size = ContentValues().apply {
+                put(MediaStore.Images.Media.WIDTH, width)
+                put(MediaStore.Images.Media.HEIGHT, height)
+            }
+            resolver.update(uri, size, null, null)
+        }
+        return true
+    }
 }

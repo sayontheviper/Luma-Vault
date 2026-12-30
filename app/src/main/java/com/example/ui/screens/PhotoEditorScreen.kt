@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.asAndroidBitmap
+import kotlin.math.sqrt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -110,6 +116,10 @@ private enum class EditTab(val label: String, val icon: ImageVector) {
 /** The longest preview: enough for a phone screen, small enough to redraw as a slider moves. */
 private const val PREVIEW_PIXELS = 1_600_000L
 
+/** Drawn while a control is moving, a quarter of the work; the sharp one follows once it rests. */
+private const val DRAFT_PIXELS = 400_000L
+private const val SETTLE_MS = 140L
+
 /** A drawn preview; a new [look] (turned, framed, filtered) fades in, the rest updates in place. */
 private class Rendered(val picture: ImageBitmap, val look: String)
 
@@ -120,8 +130,7 @@ fun PhotoEditorScreen(
     favorites: Set<String>,
     usage: Map<String, Int>,
     watermark: WatermarkConfig,
-    saving: Boolean,
-    onSave: (EditRecipe) -> Unit,
+    onSave: (EditRecipe, look: Bitmap?, overwrite: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -149,20 +158,43 @@ fun PhotoEditorScreen(
     var comparing by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
 
+    var choosingSave by remember { mutableStateOf(false) }
+
     val latest by rememberUpdatedState(preview)
     LaunchedEffect(photo.uri) {
         try {
             val source = editor.load(photo, PREVIEW_PIXELS)
             before = source.asImageBitmap()
+            val shrink = minOf(1f, sqrt(DRAFT_PIXELS.toFloat() / (source.width.toLong() * source.height)))
+            val draft = Bitmap.createScaledBitmap(
+                source,
+                (source.width * shrink).roundToInt().coerceAtLeast(1),
+                (source.height * shrink).roundToInt().coerceAtLeast(1),
+                true,
+            )
+            // Two cores are left alone, so that the controls stay smooth while the photo is drawn
+            val threads = (Runtime.getRuntime().availableProcessors() - 2).coerceAtLeast(2)
+
+            suspend fun draw(from: Bitmap, wanted: EditRecipe) {
+                val picture = withContext(Dispatchers.Default) {
+                    val copy = from.copy(Bitmap.Config.ARGB_8888, true)
+                    val out = editor.render(copy, wanted, photo, threads)
+                    if (out !== copy) copy.recycle()
+                    out.asImageBitmap()
+                }
+                val look = "${wanted.geometry} ${wanted.polaroid?.style} ${wanted.filter.id}"
+                rendered = Rendered(picture, look)
+            }
+
+            var opening = true
             // Only the newest setting is drawn when changes come faster than they can be shown
             snapshotFlow { latest }.conflate().collect { wanted ->
-                val picture = withContext(Dispatchers.Default) {
-                    editor.render(source.copy(source.config!!, true), wanted, photo).asImageBitmap()
+                if (!opening) draw(draft, wanted)
+                val moved = if (opening) null else withTimeoutOrNull(SETTLE_MS) {
+                    snapshotFlow { latest }.first { it != wanted }
                 }
-                val geometry = wanted.geometry
-                val look = "${geometry.turns} ${geometry.mirrored} ${picture.width}x${picture.height} " +
-                    "${wanted.polaroid?.style} ${wanted.filter.id}"
-                rendered = Rendered(picture, look)
+                opening = false
+                if (moved == null) draw(source, wanted)
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -173,11 +205,19 @@ fun PhotoEditorScreen(
         }
     }
 
-    BackHandler { if (!saving) onClose() }
+    BackHandler { if (choosingSave) choosingSave = false else onClose() }
+
+    fun save(overwrite: Boolean) {
+        choosingSave = false
+        val look = after?.let { frostedBackdrop(it).asAndroidBitmap() }
+        onSave(full, look, overwrite)
+    }
 
     // The controls ride up as the editor opens
     val arrived = remember { MutableTransitionState(false) }.apply { targetState = true }
-    val typography = MaterialTheme.typography.sansSerif()
+    // Remembered: a new one on every slider step would redraw the whole screen
+    val base = MaterialTheme.typography
+    val typography = remember(base) { base.sansSerif() }
 
     MaterialTheme(colorScheme = MaterialTheme.colorScheme, typography = typography) {
     Box(
@@ -198,7 +238,7 @@ fun PhotoEditorScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassPill("Cancel", onClose, enabled = !saving)
+            GlassPill("Cancel", onClose)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 GlassPill(
                     text = "Reset",
@@ -208,14 +248,13 @@ fun PhotoEditorScreen(
                         mark = watermark
                         shape = null
                     },
-                    enabled = !saving,
                 )
             }
             GlassPill(
-                text = if (saving) "Saving…" else "Save copy",
-                onClick = { onSave(full) },
+                text = "Save",
+                onClick = { choosingSave = true },
                 modifier = Modifier.testTag("editor_save"),
-                enabled = !saving && after != null && !full.changesNothing,
+                enabled = after != null && !full.changesNothing,
                 active = true,
             )
         }
@@ -276,7 +315,6 @@ fun PhotoEditorScreen(
                     .iosGlass(RoundedCornerShape(14.dp), strength = 1.6f)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
             )
-            if (saving) IosSpinner()
         }
 
         AnimatedVisibility(
@@ -387,7 +425,55 @@ fun PhotoEditorScreen(
         }
         }
     }
+    SaveChoices(
+        visible = choosingSave,
+        onCopy = { save(false) },
+        onOverwrite = { save(true) },
+        onCancel = { choosingSave = false },
+    )
+
     }
+    }
+}
+
+/** An iOS action sheet asking how to keep the edit. */
+@Composable
+private fun SaveChoices(visible: Boolean, onCopy: () -> Unit, onOverwrite: () -> Unit, onCancel: () -> Unit) {
+    AnimatedVisibility(visible, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.5f))
+                .pointerInput(Unit) { detectTapGestures { onCancel() } },
+        )
+    }
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible,
+            enter = slideInVertically(spring(dampingRatio = 0.82f, stiffness = 320f)) { it } + fadeIn(),
+            exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(160)),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.background(ObsidianBlack.copy(alpha = 0.7f), RoundedCornerShape(22.dp)).iosGlass()) {
+                    SheetRow("Save as new copy", IvoryWhite, "editor_save_copy", onCopy)
+                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(Color.White.copy(alpha = 0.2f)))
+                    SheetRow("Overwrite original", Color(0xFFFF6961), "editor_overwrite", onOverwrite)
+                }
+                Box(Modifier.background(ObsidianBlack.copy(alpha = 0.7f), RoundedCornerShape(22.dp)).iosGlass()) {
+                    SheetRow("Cancel", LumaGoldBright, "editor_save_cancel", onCancel)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetRow(text: String, colour: Color, tag: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.fillMaxWidth().testTag(tag).bouncyClick(onClick = onClick).height(56.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = MaterialTheme.typography.titleLarge, color = colour)
     }
 }
 

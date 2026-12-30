@@ -86,4 +86,25 @@ object ProcessingQueue {
             inHand.update { list -> list.filterNot { it.id == id } }
         }
     }
+
+    /**
+     * Saves an edit in the background, in turn with the shots. [look] is the blurred picture the
+     * vault shows meanwhile. Call while the app is on screen.
+     */
+    fun edit(context: Context, look: Bitmap?, save: suspend () -> Boolean, done: suspend (Result<Boolean>) -> Unit) {
+        begin(context)
+        val id = ids.incrementAndGet()
+        inHand.update { listOf(Job(id, look)) + it }
+        scope.launch {
+            val result = try {
+                Result.success(oneAtATime.withLock { save() })
+            } catch (e: Throwable) {
+                Log.e("ProcessingQueue", "Saving an edit failed", e)
+                Result.failure(e)
+            }
+            waiting.update { it - 1 }
+            done(result)
+            inHand.update { list -> list.filterNot { it.id == id } }
+        }
+    }
 }
