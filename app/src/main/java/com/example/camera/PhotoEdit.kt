@@ -22,8 +22,12 @@ data class EditValues(
     val dehaze: Int = 0,
     val sharpening: Int = 0,
     val grain: Int = 0,
+    /** One entry for each [MixColor]. */
+    val mixer: List<Shift> = NEUTRAL_MIX,
+    val grading: Grading = Grading(),
 ) {
-    val isNeutral get() = this == EditValues()
+    // A wheel turned but left unsaturated changes nothing, so it doesn't count
+    val isNeutral get() = copy(grading = if (grading.isIdle) Grading() else grading) == EditValues()
 }
 
 /**
@@ -77,6 +81,9 @@ class PhotoEdit(
         val bottom = speck(x0, y0 + 1) + (speck(x0 + 1, y0 + 1) - speck(x0, y0 + 1)) * fx
         return top + (bottom - top) * fy
     }
+
+    private val mixer = if (values.mixer != NEUTRAL_MIX) ColorMixer(values.mixer) else null
+    private val grade = if (!values.grading.isIdle) ColorGrade(values.grading) else null
 
     private val curve = FloatArray(256) { tone(it / 255f) * 255f }
 
@@ -143,6 +150,9 @@ class PhotoEdit(
         val greenGain = 1f - 0.12f * magenta
         val blueGain = 1f - 0.18f * warm + 0.06f * magenta
 
+        // Reused for every pixel of this strip; strips run on different threads
+        val rgb = FloatArray(3)
+
         for (row in 0 until rows) {
             val line = (row + 1) * width
             for (x in 0 until width) {
@@ -193,6 +203,16 @@ class PhotoEdit(
                 g = curve[(g * greenGain + 0.5f).toInt().coerceIn(0, 255)]
                 b = curve[(b * blueGain + 0.5f).toInt().coerceIn(0, 255)]
 
+                mixer?.let {
+                    rgb[0] = r
+                    rgb[1] = g
+                    rgb[2] = b
+                    it.apply(rgb)
+                    r = rgb[0]
+                    g = rgb[1]
+                    b = rgb[2]
+                }
+
                 if (values.saturation != 0 || values.vibrance != 0) {
                     val grey = 0.2126f * r + 0.7152f * g + 0.0722f * b
                     // Vibrance favours the colours that are still dull
@@ -201,6 +221,13 @@ class PhotoEdit(
                     r = grey + (r - grey) * s
                     g = grey + (g - grey) * s
                     b = grey + (b - grey) * s
+                }
+
+                grade?.let {
+                    val level = (0.2126f * r + 0.7152f * g + 0.0722f * b).toInt().coerceIn(0, 255)
+                    r += it.red[level]
+                    g += it.green[level]
+                    b += it.blue[level]
                 }
 
                 if (values.grain > 0) {

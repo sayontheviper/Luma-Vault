@@ -1,5 +1,11 @@
 package com.example
 
+import com.example.camera.MixColor
+import com.example.camera.Shift
+import com.example.camera.NEUTRAL_MIX
+import com.example.camera.Grading
+import com.example.camera.Tones
+import com.example.camera.Wheel
 import org.junit.Assert.assertFalse
 import com.example.camera.Fade
 import com.example.camera.EditValues
@@ -178,5 +184,41 @@ class EditTest {
         assertTrue(out.all { ((it shr 16) and 255) == (it and 255) && ((it shr 8) and 255) == (it and 255) })
         assertEquals(128.0, out.map { it and 255 }.average(), 3.0)
         assertFalse(EditValues(grain = 1).isNeutral)
+    }
+
+    private fun graded(values: EditValues, colour: Int): Int {
+        val out = IntArray(1)
+        PhotoEdit(values, intArrayOf(colour), 1, 1, 1, 1).apply(IntArray(3) { colour }, out, 0, 1)
+        return out[0]
+    }
+
+    private fun mix(colour: MixColor, shift: Shift) =
+        EditValues(mixer = NEUTRAL_MIX.toMutableList().also { it[colour.ordinal] = shift })
+
+    @Test
+    fun `the colour mixer moves only the chosen colour`() {
+        val red = 0xFFC82828.toInt()
+        val blue = 0xFF2828C8.toInt()
+        val grey = 0xFF808080.toInt()
+        val drained = mix(MixColor.RED, Shift(saturation = -100))
+        val out = graded(drained, red)
+        assertEquals((out shr 16) and 255, out and 255)
+        assertEquals(blue, graded(drained, blue))
+        assertEquals(grey, graded(mix(MixColor.RED, Shift(luminance = 100)), grey))
+        // Red turned upwards heads for orange
+        val turned = graded(mix(MixColor.RED, Shift(hue = 100)), red)
+        assertTrue(((turned shr 8) and 255) > ((turned and 255) + 40))
+        assertTrue((graded(mix(MixColor.BLUE, Shift(luminance = 100)), blue) and 255) > 200)
+    }
+
+    @Test
+    fun `grading tints the tones its wheel covers`() {
+        val bluer = EditValues(grading = Grading().with(Tones.SHADOWS, Wheel(hue = 240, saturation = 100)))
+        val dark = graded(bluer, 0xFF303030.toInt())
+        assertTrue((dark and 255) > ((dark shr 16) and 255) + 20)
+        assertEquals(0xFFFFFFFF.toInt(), graded(bluer, 0xFFFFFFFF.toInt()))
+        val unused = EditValues(grading = Grading().with(Tones.GLOBAL, Wheel(hue = 90)))
+        assertTrue(unused.isNeutral)
+        assertFalse(bluer.isNeutral)
     }
 }

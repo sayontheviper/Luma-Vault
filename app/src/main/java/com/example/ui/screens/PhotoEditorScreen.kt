@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.FilterFrames
 import androidx.compose.material.icons.rounded.FilterVintage
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lens
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Palette
 import com.example.ui.components.IosSlider
 import com.example.ui.components.IosSpinner
@@ -107,6 +109,8 @@ private enum class EditTab(val label: String, val icon: ImageVector) {
     FILTERS("Filters", Icons.Rounded.FilterVintage),
     LIGHT("Light", Icons.Rounded.LightMode),
     COLOR("Color", Icons.Rounded.Palette),
+    MIXER("Mixer", Icons.Rounded.Tune),
+    GRADING("Grading", Icons.Rounded.Lens),
     EFFECTS("Effects", Icons.Rounded.AutoAwesome),
     DETAIL("Detail", Icons.Rounded.ChangeHistory),
     WATERMARK("Watermark", Icons.Rounded.BrandingWatermark),
@@ -328,7 +332,11 @@ fun PhotoEditorScreen(
                 .padding(vertical = 6.dp),
         ) {
             val panel by animateDpAsState(
-                if (tab == EditTab.WATERMARK || tab == EditTab.FRAME) 236.dp else 204.dp,
+                when (tab) {
+                    EditTab.GRADING -> 272.dp
+                    EditTab.WATERMARK, EditTab.FRAME, EditTab.MIXER -> 236.dp
+                    else -> 204.dp
+                },
                 spring(dampingRatio = 0.85f, stiffness = 320f),
                 label = "panel",
             )
@@ -385,6 +393,8 @@ fun PhotoEditorScreen(
                             Adjust("Vibrance", v.vibrance) { set(v.copy(vibrance = it)) }
                             Adjust("Saturation", v.saturation) { set(v.copy(saturation = it)) }
                         }
+                        EditTab.MIXER -> MixerControls(v.mixer) { set(v.copy(mixer = it)) }
+                        EditTab.GRADING -> GradingControls(v.grading) { set(v.copy(grading = it)) }
                         EditTab.EFFECTS -> {
                             Adjust("Texture", v.texture) { set(v.copy(texture = it)) }
                             Adjust("Clarity", v.clarity) { set(v.copy(clarity = it)) }
@@ -491,23 +501,31 @@ private fun Typography.untracked(): Typography {
 }
 
 @Composable
-private fun Adjust(label: String, value: Int, lowest: Int = -100, onChange: (Int) -> Unit) {
+internal fun Adjust(
+    label: String,
+    value: Int,
+    lowest: Int = -100,
+    highest: Int = 100,
+    rest: Int = 0,
+    signed: Boolean = true,
+    onChange: (Int) -> Unit,
+) {
     Column {
         Row {
             Text(label, style = MaterialTheme.typography.labelLarge, color = IvoryWhite, modifier = Modifier.weight(1f))
             // Tap the number to put this one back
             Text(
-                text = if (value > 0) "+$value" else "$value",
+                text = if (signed && value > 0) "+$value" else "$value",
                 style = MaterialTheme.typography.labelLarge,
-                color = if (value == 0) SilverText else LumaGoldBright,
-                modifier = Modifier.bouncyClick { onChange(0) }.padding(horizontal = 6.dp),
+                color = if (value == rest) SilverText else LumaGoldBright,
+                modifier = Modifier.bouncyClick { onChange(rest) }.padding(horizontal = 6.dp),
             )
         }
         IosSlider(
             value = value.toFloat(),
             onValueChange = { onChange(it.roundToInt()) },
-            valueRange = lowest.toFloat()..100f,
-            origin = 0f,
+            valueRange = lowest.toFloat()..highest.toFloat(),
+            origin = rest.toFloat(),
         )
     }
 }
