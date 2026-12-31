@@ -53,7 +53,8 @@ jobs:
             gh release upload "build-${{ github.run_number }}" luma-vault.apk --clobber
             exit 0
           fi
+          VERSION=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
           gh release create "build-${{ github.run_number }}" luma-vault.apk \
             --target "$GITHUB_SHA" --latest \
-            --title "Luma Vault build ${{ github.run_number }}" \
+            --title "Luma Vault $VERSION (build ${{ github.run_number }})" \
             --notes-file RELEASE_NOTES.md

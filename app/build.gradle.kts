@@ -19,7 +19,7 @@ android {
     // Each CI build is newer than the last, which is what lets the app update itself
     val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
     versionCode = buildNumber
-    versionName = "1.0.$buildNumber"
+    versionName = "1.1.00"
     // Phones only: keeps the native libraries from being packed for emulator CPUs as well
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
