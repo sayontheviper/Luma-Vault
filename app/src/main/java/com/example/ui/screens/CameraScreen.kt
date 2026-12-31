@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.view.TextureView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.camera.SceneDetector
+import kotlinx.coroutines.delay
 import com.example.camera.Fade
 import com.example.model.canFade
 import com.example.ui.components.IosSlider
@@ -157,6 +162,25 @@ fun CameraScreen(
 
     LaunchedEffect(lifecycleOwner, previewView) {
         viewModel.bindCamera(lifecycleOwner, previewView)
+    }
+
+    // AI Scene looks at a small copy of the viewfinder now and then, only while it can apply
+    val watching = uiState.aiApplies && !uiState.showGallery
+    LaunchedEffect(watching, lifecycleOwner, previewView) {
+        viewModel.clearScene()
+        if (!watching) return@LaunchedEffect
+        SceneDetector().use { detector ->
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    delay(SCENE_EVERY_MS)
+                    // Read small straight from the texture, which is far cheaper than a full frame
+                    val sample = (previewView.getChildAt(0) as? TextureView)?.getBitmap(240, 320) ?: continue
+                    val quarter = (viewModel.cameraEngine.controlTurn.value / 90f).roundToInt()
+                    val rotation = ((-quarter % 4 + 4) % 4) * 90
+                    viewModel.onSceneSample(withContext(Dispatchers.Default) { detector.detect(sample, rotation) })
+                }
+            }
+        }
     }
 
     // Surface, preview size and frame rate only change when the camera is connected again
@@ -387,6 +411,7 @@ fun CameraScreen(
                 onOpenFavorites = viewModel::toggleFavorites,
                 onToggleMirror = viewModel::toggleMirrorFrontPhotos,
                 onOpenSettings = { viewModel.togglePanel(ActivePanel.SETTINGS) },
+                onSetAiScene = viewModel::setAiScene,
             )
 
             // Center flexible space (shows exposure trim chip if user tapped to focus)
@@ -600,6 +625,8 @@ fun CameraScreen(
     }
     }
 }
+
+private const val SCENE_EVERY_MS = 1_500L
 
 private fun Modifier.keepTaps() = pointerInput(Unit) { detectTapGestures { } }
 

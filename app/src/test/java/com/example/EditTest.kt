@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.camera.Scene
+import com.example.camera.SceneRules
 import com.example.camera.MixColor
 import com.example.camera.Shift
 import com.example.camera.NEUTRAL_MIX
@@ -220,5 +222,14 @@ class EditTest {
         val unused = EditValues(grading = Grading().with(Tones.GLOBAL, Wheel(hue = 90)))
         assertTrue(unused.isNeutral)
         assertFalse(bluer.isNeutral)
+    }
+
+    @Test
+    fun `scenes are told apart by labels and darkness`() {
+        assertEquals(Scene.NIGHT, SceneRules.classify(listOf("Food" to 0.9f), 20f))
+        assertEquals(Scene.PORTRAIT, SceneRules.classify(listOf("Sky" to 0.95f, "Smile" to 0.7f), 120f))
+        assertEquals(Scene.FOOD, SceneRules.classify(listOf("Pizza" to 0.8f), 120f))
+        assertEquals(Scene.LANDSCAPE, SceneRules.classify(listOf("Mountain" to 0.8f), 120f))
+        assertEquals(null, SceneRules.classify(listOf("Pizza" to 0.3f, "Toy" to 0.9f), 120f))
     }
 }

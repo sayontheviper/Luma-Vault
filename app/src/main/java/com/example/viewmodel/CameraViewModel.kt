@@ -23,6 +23,7 @@ import androidx.camera.view.PreviewView
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewModelScope
+import com.example.camera.Scene
 import com.example.camera.CameraEngine
 import com.example.camera.Feedback
 import com.example.camera.Feedback.Cue
@@ -130,6 +131,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     addWatermark = prefs.addWatermark,
                     watermark = prefs.watermark,
                     saveHeic = prefs.saveHeic,
+                    aiScene = prefs.aiScene,
                     enableShutterHaptics = prefs.enableShutterHaptics,
                     soundsEnabled = prefs.soundsEnabled,
                     volumeShutter = prefs.volumeShutter,
@@ -392,6 +394,30 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         feedback.play(toggleCue(enabled))
         _uiState.update { it.copy(showHorizonLevel = enabled) }
         viewModelScope.launch { preferences.setShowHorizonLevel(enabled) }
+    }
+
+    fun setAiScene(enabled: Boolean) {
+        if (_uiState.value.economyMode) {
+            showStatus("AI Scene is off in Economy Mode")
+            return
+        }
+        feedback.play(Cue.SELECT)
+        _uiState.update { it.copy(aiScene = enabled) }
+        showStatus(if (enabled) "AI Scene on" else "AI Scene off")
+        viewModelScope.launch { preferences.setAiScene(enabled) }
+    }
+
+    private var lastSample: Scene? = null
+
+    /** A scene counts once two samples running agree on it, so the label doesn't flicker. */
+    fun onSceneSample(found: Scene?) {
+        if (found == lastSample) _uiState.update { it.copy(scene = found) }
+        lastSample = found
+    }
+
+    fun clearScene() {
+        lastSample = null
+        _uiState.update { it.copy(scene = null) }
     }
 
     fun setSaveHeic(enabled: Boolean) {
@@ -759,7 +785,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     (state.flashMode == FlashModeOption.ON || state.flashMode == FlashModeOption.AUTO)
                 val extraDetail = state.resolutionMode == ResolutionMode.MP_25 && state.burstDetail
                 // A cropped picture (35mm and beyond) is cleaned up from several frames
-                val burst = (extraDetail || state.digitalZoom >= MERGE_FROM_ZOOM) &&
+                val burst = (extraDetail || state.digitalZoom >= MERGE_FROM_ZOOM || state.activeScene == Scene.NIGHT) &&
                     !flashMayFire && exposure == null
                 if (burst) showStatus("Hold still…")
                 val files = if (burst) {
@@ -795,6 +821,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         resolutionMode = state.resolutionMode,
         processingProfile = state.processingProfile,
         lighting = state.lighting,
+        scene = state.activeScene,
         manualExposure = state.proMode && state.pro.manualExposure &&
             state.proCapabilities.manualExposure,
         palette = state.palette,

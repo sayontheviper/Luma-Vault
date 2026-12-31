@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,6 +72,7 @@ fun TopControlBar(
     onOpenFavorites: () -> Unit,
     onToggleMirror: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSetAiScene: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -80,6 +82,15 @@ fun TopControlBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // AI Scene, on or off, in the top left corner
+        Column(
+            modifier = Modifier.testTag("ai_scene_switch").semantics { contentDescription = "AI Scene" },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            IosSwitch(checked = uiState.aiScene && !uiState.economyMode, onCheckedChange = onSetAiScene)
+            Text("AI", style = MaterialTheme.typography.labelSmall, color = IvoryWhite)
+        }
+
         // Scrollable liquid glass quick control pill capsule
         Row(
             modifier = Modifier
@@ -302,6 +313,13 @@ fun OpticalTelemetryRibbon(
                     .width(1.dp)
                     .height(10.dp)
                     .background(Color.White.copy(alpha = 0.25f))
+            )
+        }
+        uiState.activeScene?.let {
+            Text(
+                text = "AI · ${it.label.uppercase()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = LumaGoldBright,
             )
         }
         Text(

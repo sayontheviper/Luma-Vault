@@ -114,6 +114,7 @@ dependencies {
   // implementation(libs.androidx.room.runtime)
   implementation(libs.coil.compose)
   implementation(libs.mlkit.face.detection)
+  implementation(libs.mlkit.image.labeling)
   implementation(libs.androidx.heifwriter)
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)

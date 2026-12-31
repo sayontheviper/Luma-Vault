@@ -1,6 +1,7 @@
 package com.example.model
 
 import com.example.camera.ProcessingQueue
+import com.example.camera.Scene
 import kotlin.math.roundToInt
 import android.net.Uri
 import android.util.Size
@@ -164,6 +165,9 @@ data class CameraUiState(
     /** The unfinished shot open in the gallery, if any. */
     val openedJob: Long? = null,
     val lighting: LightingMode = LightingMode.OFF,
+    /** The AI Scene switch, and the scene last made out in the viewfinder. */
+    val aiScene: Boolean = true,
+    val scene: Scene? = null,
     val isFrontCamera: Boolean = false,
     val mirrorFrontPhotos: Boolean = true,
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
@@ -227,6 +231,13 @@ data class CameraUiState(
     /** How far the picture is zoomed past the chosen lens, by cropping. */
     val digitalZoom: Float
         get() = activeLens?.let { currentZoomRatio / it.zoomRatio } ?: 1f
+
+    /** AI Scene keeps out of the way of any look or control chosen by hand. */
+    val aiApplies: Boolean
+        get() = aiScene && !economyMode && !proMode && lighting == LightingMode.OFF &&
+            selectedFilter.id == FilterCatalog.DEFAULT_FILTER.id && palette.isNeutral
+
+    val activeScene: Scene? get() = scene.takeIf { aiApplies }
 
     /** The 35mm-equivalent focal length of what the viewfinder shows now. */
     val focalEquivalent: Int

@@ -27,6 +27,7 @@ In the app, open Settings and tap **Check for updates**. Updates install over th
 - Tap to focus and exposure adjustment
 - Swipe the viewfinder to change light mode, filter or colour style
 - Processing profiles: Natural, Crisp, Vivid and Film
+- AI Scene: on-device detection of portraits, food, landscapes, documents and night scenes, with tuning for each (optional)
 - Volume buttons work as the shutter
 - Photos process in the background, with a blurred preview, so you can keep shooting
 - Optional HEIC photos and mirrored or unmirrored selfies

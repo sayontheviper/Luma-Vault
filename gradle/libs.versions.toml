@@ -44,6 +44,7 @@ googleid = "1.1.1"
 
 [libraries]
 androidx-heifwriter = { group = "androidx.heifwriter", name = "heifwriter", version = "1.1.0" }
+mlkit-image-labeling = { group = "com.google.mlkit", name = "image-labeling", version = "17.0.9" }
 mlkit-face-detection = { group = "com.google.mlkit", name = "face-detection", version = "16.1.7" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

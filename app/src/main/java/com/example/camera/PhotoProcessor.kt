@@ -77,6 +77,8 @@ class PhotoProcessor(private val context: Context) {
         val processingProfile: PhotoProcessingProfile,
         val lighting: LightingMode,
         val manualExposure: Boolean = false,
+        /** The detected scene to tune for, or null for none. */
+        val scene: Scene? = null,
         val palette: ColorPalette,
         val filter: CameraFilter,
         val filterIntensity: Float,
@@ -184,7 +186,8 @@ class PhotoProcessor(private val context: Context) {
             // Faces are searched on a small copy while the full photo is being sharpened
             var faceCopy: Bitmap? = null
             var search: FutureTask<List<Face>>? = null
-            if (request.lighting != LightingMode.OFF) {
+            val lighting = if (request.scene == Scene.PORTRAIT) LightingMode.NATURAL else request.lighting
+            if (lighting != LightingMode.OFF) {
                 val shrink = min(1f, 1280f / max(working.width, working.height))
                 var small = Bitmap.createScaledBitmap(
                     working, (working.width * shrink).roundToInt(), (working.height * shrink).roundToInt(), true,
@@ -202,11 +205,14 @@ class PhotoProcessor(private val context: Context) {
                 val faces = search.get()
                 val faceScale = max(working.width, working.height).toFloat() / max(faceCopy.width, faceCopy.height)
                 faceCopy.recycle()
-                FaceLighting.apply(working, faces, faceScale, request.lighting)
-                if (faces.isEmpty() && request.lighting != LightingMode.NATURAL) {
-                    note = "no face found, ${request.lighting.title} not applied"
+                FaceLighting.apply(working, faces, faceScale, lighting)
+                if (faces.isEmpty() && lighting != LightingMode.NATURAL) {
+                    note = "no face found, ${lighting.title} not applied"
                 }
             }
+
+            // AI Scene tuning, before any enlargement so there are fewer pixels to work through
+            request.scene?.let { editInStrips(working, it.values) }
 
             // 5. The 2x option enlarges the camera's own frame to twice the megapixels
             if (request.resolutionMode == ResolutionMode.MP_25 && !merged) {

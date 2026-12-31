@@ -39,6 +39,7 @@ data class StoredCameraPrefs(
     val addWatermark: Boolean = false,
     val watermark: WatermarkConfig = WatermarkConfig(),
     val saveHeic: Boolean = false,
+    val aiScene: Boolean = true,
     val enableShutterHaptics: Boolean = true,
     val soundsEnabled: Boolean = true,
     val volumeShutter: Boolean = true,
@@ -74,6 +75,7 @@ class CameraPreferences(private val context: Context) {
         val WM_IMAGE = stringPreferencesKey("watermark_image_stamp")
         val WM_LOGO = booleanPreferencesKey("watermark_logo")
         val HEIC = booleanPreferencesKey("save_heic")
+        val AI_SCENE = booleanPreferencesKey("ai_scene")
         val HAPTICS = booleanPreferencesKey("enable_shutter_haptics")
         val SOUNDS = booleanPreferencesKey("enable_sounds")
         val BURST_DETAIL = booleanPreferencesKey("extra_detail")
@@ -123,6 +125,7 @@ class CameraPreferences(private val context: Context) {
                 showLogo = prefs[Keys.WM_LOGO] ?: true,
             ),
             saveHeic = prefs[Keys.HEIC] ?: false,
+            aiScene = prefs[Keys.AI_SCENE] ?: true,
             enableShutterHaptics = prefs[Keys.HAPTICS] ?: true,
             soundsEnabled = prefs[Keys.SOUNDS] ?: true,
             volumeShutter = prefs[Keys.VOLUME_SHUTTER] ?: true,
@@ -186,6 +189,10 @@ class CameraPreferences(private val context: Context) {
 
     suspend fun setShowHorizonLevel(enabled: Boolean) {
         context.lumaDataStore.edit { it[Keys.HORIZON] = enabled }
+    }
+
+    suspend fun setAiScene(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.AI_SCENE] = enabled }
     }
 
     suspend fun setSaveHeic(enabled: Boolean) {
