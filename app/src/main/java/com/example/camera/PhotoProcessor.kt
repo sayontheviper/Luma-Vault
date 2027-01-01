@@ -114,10 +114,27 @@ class PhotoProcessor(private val context: Context) {
         val decoded = decodeOrientedBitmap(
             request.rawFile, request.isFrontCamera && request.mirrorFrontPhotos, 120_000L,
         )
-        val cropped = cropToAspectRatio(decoded, request.aspectRatio, request.viewportRatio)
-        // Shrinking far down and back up again softens everything evenly
-        val tiny = Bitmap.createScaledBitmap(cropped, max(1, cropped.width / 12), max(1, cropped.height / 12), true)
-        Bitmap.createScaledBitmap(tiny, cropped.width, cropped.height, true)
+        try {
+            val cropped = cropToAspectRatio(decoded, request.aspectRatio, request.viewportRatio)
+            try {
+                // Shrinking far down and back up again softens everything evenly
+                val tiny = Bitmap.createScaledBitmap(
+                    cropped,
+                    max(1, cropped.width / 12),
+                    max(1, cropped.height / 12),
+                    true,
+                )
+                try {
+                    Bitmap.createScaledBitmap(tiny, cropped.width, cropped.height, true)
+                } finally {
+                    tiny.recycle()
+                }
+            } finally {
+                if (cropped !== decoded) cropped.recycle()
+            }
+        } finally {
+            decoded.recycle()
+        }
     } catch (e: Exception) {
         Log.w("PhotoProcessor", "No preview", e)
         null

@@ -159,15 +159,25 @@ class GalleryRepository(private val context: Context) {
         var photo = uri
         var type = context.contentResolver.getType(uri) ?: "image/jpeg"
         if (type == "image/heic" || type == "image/heif") {
-            runCatching {
+            val converted = runCatching {
                 val folder = File(context.cacheDir, "share").apply { mkdirs() }
                 val copy = File(folder, "luma_share.jpg")
-                val bitmap = context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }!!
-                copy.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
-                bitmap.recycle()
+                val bitmap = context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it)
+                } ?: error("Couldn't read HEIC photo")
+                try {
+                    copy.outputStream().use {
+                        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)) {
+                            error("Couldn't convert HEIC photo")
+                        }
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
                 photo = FileProvider.getUriForFile(context, "${context.packageName}.updates", copy)
                 type = "image/jpeg"
-            }
+            }.isSuccess
+            if (!converted) return false
         }
         for (name in packages) {
             val intent = Intent(Intent.ACTION_SEND).apply {

@@ -619,6 +619,7 @@ class CameraEngine(private val context: Context) {
         val outputOptions = ImageCapture.OutputFileOptions.Builder(tempFile).build()
 
         return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { tempFile.delete() }
             capture.takePicture(
                 outputOptions,
                 captureExecutor,

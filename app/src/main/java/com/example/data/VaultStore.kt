@@ -33,13 +33,20 @@ object VaultStore {
         val uri = resolver.insert(collection, values)
             ?: throw IllegalStateException("Could not create MediaStore entry")
 
-        resolver.openOutputStream(uri)?.use { out ->
-            file.inputStream().use { it.copyTo(out) }
-        }
+        try {
+            val output = resolver.openOutputStream(uri)
+                ?: throw IllegalStateException("Could not open the photo")
+            output.use { out ->
+                file.inputStream().use { it.copyTo(out) }
+            }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            resolver.update(uri, done, null, null)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                resolver.update(uri, done, null, null)
+            }
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
         }
         return uri
     }
