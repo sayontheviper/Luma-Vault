@@ -33,6 +33,16 @@ jobs:
               -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+      # 1.1.01 for the first release after build 55, then one more for each release published.
+      # Counting releases, not runs, means a failed build doesn't skip a number
+      - name: Work out the version number
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          earlier=$(printf '%s\n' "$tags" | awk -F- -v now="${{ github.run_number }}" '$1 == "build" && $2 > 55 && $2 < now { n++ } END { print n + 0 }')
+          printf 'APP_VERSION=1.1.%02d\n' $((earlier + 1)) >> "$GITHUB_ENV"
       - name: Test the burst merge
         run: bash gradlew :app:testDebugUnitTest --tests com.example.SuperResTest --no-daemon --stacktrace
       - name: Build debug APK
@@ -53,8 +63,7 @@ jobs:
             gh release upload "build-${{ github.run_number }}" luma-vault.apk --clobber
             exit 0
           fi
-          VERSION=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
           gh release create "build-${{ github.run_number }}" luma-vault.apk \
             --target "$GITHUB_SHA" --latest \
-            --title "Luma Vault $VERSION (build ${{ github.run_number }})" \
+            --title "Luma Vault $APP_VERSION (build ${{ github.run_number }})" \
             --notes-file RELEASE_NOTES.md
