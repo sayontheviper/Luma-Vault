@@ -12,6 +12,7 @@ enum class LightingMode(val label: String, val title: String) {
     NATURAL("NATURAL", "Natural Light"),
     STUDIO("STUDIO", "Studio Light"),
     CONTOUR("CONTOUR", "Contour Light"),
+    BEAUTY("BEAUTY", "Beauty"),
 }
 
 enum class AspectRatioOption(val label: String, val subtitle: String, val ratioWidth: Float, val ratioHeight: Float) {
@@ -165,6 +166,8 @@ data class CameraUiState(
     /** The unfinished shot open in the gallery, if any. */
     val openedJob: Long? = null,
     val lighting: LightingMode = LightingMode.OFF,
+    /** How much Beauty mode smooths the skin, 0 to 100. */
+    val beautyStrength: Int = 50,
     /** The AI Scene switch, and the scene last made out in the viewfinder. */
     val aiScene: Boolean = true,
     val scene: Scene? = null,

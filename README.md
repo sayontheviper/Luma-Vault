@@ -22,7 +22,8 @@ In the app, open Settings and tap **Check for updates**. Updates install over th
 - Default resolution, or 2× upscaled for larger pictures
 - Burst Detail (2×), which merges several frames for finer detail
 - Aspect ratios: 4:3, 3:2, 4:5, 1:1, 16:9, 21:9 and full screen
-- Photo, Natural Light, Studio Light and Contour Light modes
+- Photo, Natural Light, Studio Light, Contour Light and Beauty modes
+- Beauty mode smooths skin while leaving eyes, brows, lips and hair as shot, with a strength slider
 - Flash: off, auto, on and torch
 - Tap to focus and exposure adjustment
 - Swipe the viewfinder to change light mode, filter or colour style

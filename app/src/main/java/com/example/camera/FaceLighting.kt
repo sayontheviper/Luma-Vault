@@ -118,7 +118,7 @@ object FaceLighting {
         }
 
         when (mode) {
-            LightingMode.NATURAL -> {
+            LightingMode.NATURAL, LightingMode.BEAUTY -> {
                 spot(1, 0.30f, 0f, 0f, 0.75f, 0.75f)
                 spot(0, 0.10f, 0f, -0.05f, 0.65f, 0.65f)
             }

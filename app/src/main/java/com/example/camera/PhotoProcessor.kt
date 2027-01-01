@@ -77,6 +77,8 @@ class PhotoProcessor(private val context: Context) {
         val processingProfile: PhotoProcessingProfile,
         val lighting: LightingMode,
         val manualExposure: Boolean = false,
+        /** Skin smoothing for Beauty mode, 0 to 100. */
+        val beauty: Int = 0,
         /** The detected scene to tune for, or null for none. */
         val scene: Scene? = null,
         val palette: ColorPalette,
@@ -112,16 +114,18 @@ class PhotoProcessor(private val context: Context) {
      */
     fun preview(request: ProcessRequest): Bitmap? = try {
         val decoded = decodeOrientedBitmap(
-            request.rawFile, request.isFrontCamera && request.mirrorFrontPhotos, 120_000L,
+            request.rawFile, request.isFrontCamera && request.mirrorFrontPhotos, 120_000L, quick = true,
         )
         try {
             val cropped = cropToAspectRatio(decoded, request.aspectRatio, request.viewportRatio)
             try {
-                // Shrinking far down and back up again softens everything evenly
+                // Shrinking far down and back up again softens everything evenly, by the same
+                // amount whatever size the quick read came out at
+                val by = 12f * max(1f, sqrt(cropped.width.toFloat() * cropped.height / 120_000f))
                 val tiny = Bitmap.createScaledBitmap(
                     cropped,
-                    max(1, cropped.width / 12),
-                    max(1, cropped.height / 12),
+                    max(1, (cropped.width / by).roundToInt()),
+                    max(1, (cropped.height / by).roundToInt()),
                     true,
                 )
                 try {
@@ -222,6 +226,13 @@ class PhotoProcessor(private val context: Context) {
                 val faces = search.get()
                 val faceScale = max(working.width, working.height).toFloat() / max(faceCopy.width, faceCopy.height)
                 faceCopy.recycle()
+                // Skin first, so the light then falls on the evened face
+                val smoothing = when {
+                    lighting == LightingMode.BEAUTY -> request.beauty / 100f * BEAUTY_MOST
+                    request.scene == Scene.PORTRAIT -> PORTRAIT_SMOOTHING
+                    else -> 0f
+                }
+                FaceBeauty.apply(working, faces, faceScale, smoothing)
                 FaceLighting.apply(working, faces, faceScale, lighting)
                 if (faces.isEmpty() && lighting != LightingMode.NATURAL) {
                     note = "no face found, ${lighting.title} not applied"
@@ -290,7 +301,13 @@ class PhotoProcessor(private val context: Context) {
             return savedPhoto.copy(note = note)
     }
 
-    private fun decodeOrientedBitmap(file: File, mirrorHorizontally: Boolean, targetPixels: Long): Bitmap {
+    private fun decodeOrientedBitmap(
+        file: File,
+        mirrorHorizontally: Boolean,
+        targetPixels: Long,
+        /** Skip pixels while reading: far quicker, and good enough for a blurred preview. */
+        quick: Boolean = false,
+    ): Bitmap {
         val exif = ExifInterface(file.absolutePath)
         val orientation = exif.getAttributeInt(
             ExifInterface.TAG_ORIENTATION,
@@ -309,7 +326,11 @@ class PhotoProcessor(private val context: Context) {
         val decodeOpts = BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
             inMutable = true
-            if (rawPixels > wanted * 105 / 100) {
+            if (quick) {
+                var sample = 1
+                while (rawPixels / (sample * 2L * sample * 2L) >= wanted) sample *= 2
+                inSampleSize = sample
+            } else if (rawPixels > wanted * 105 / 100) {
                 inScaled = true
                 inDensity = 10_000
                 inTargetDensity = (10_000 * sqrt(wanted.toDouble() / rawPixels)).roundToInt()
@@ -505,18 +526,22 @@ class PhotoProcessor(private val context: Context) {
                     src[i] = (0xFF shl 24) or (curve[(c shr 16) and 255] shl 16) or
                         (curve[(c shr 8) and 255] shl 8) or curve[c and 255]
                 }
-                var (prev, cur, next) = Triple(lumas[0], lumas[1], lumas[2])
-                ImageEnhance.lumaRow(src, 0, prev)
-                ImageEnhance.lumaRow(src, w, cur)
-                for (row in 0 until rows) {
-                    ImageEnhance.lumaRow(src, (row + 2) * w, next)
-                    ImageEnhance.sharpenRow(prev, cur, next, src, (row + 1) * w, dst, row * w, amount)
-                    val free = prev
-                    prev = cur
-                    cur = next
-                    next = free
+                if (amount == 0f) {
+                    synchronized(bitmap) { bitmap.setPixels(src, w, w, 0, top, w, rows) }
+                } else {
+                    var (prev, cur, next) = Triple(lumas[0], lumas[1], lumas[2])
+                    ImageEnhance.lumaRow(src, 0, prev)
+                    ImageEnhance.lumaRow(src, w, cur)
+                    for (row in 0 until rows) {
+                        ImageEnhance.lumaRow(src, (row + 2) * w, next)
+                        ImageEnhance.sharpenRow(prev, cur, next, src, (row + 1) * w, dst, row * w, amount)
+                        val free = prev
+                        prev = cur
+                        cur = next
+                        next = free
+                    }
+                    synchronized(bitmap) { bitmap.setPixels(dst, 0, w, 0, top, w, rows) }
                 }
-                synchronized(bitmap) { bitmap.setPixels(dst, 0, w, 0, top, w, rows) }
             }
             process
         }
@@ -679,5 +704,8 @@ class PhotoProcessor(private val context: Context) {
 
     private companion object {
         const val MAX_OUTPUT_PIXELS = 50_000_000L
+        /** Some texture is always left, even at full strength, so skin stays skin. */
+        const val BEAUTY_MOST = 0.85f
+        const val PORTRAIT_SMOOTHING = 0.3f
     }
 }

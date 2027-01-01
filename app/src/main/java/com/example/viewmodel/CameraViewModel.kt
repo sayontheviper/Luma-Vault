@@ -132,6 +132,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     watermark = prefs.watermark,
                     saveHeic = prefs.saveHeic,
                     aiScene = prefs.aiScene,
+                    beautyStrength = prefs.beautyStrength,
                     enableShutterHaptics = prefs.enableShutterHaptics,
                     soundsEnabled = prefs.soundsEnabled,
                     volumeShutter = prefs.volumeShutter,
@@ -239,6 +240,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         feedback.play(Cue.SELECT)
         _uiState.update { it.copy(lighting = lighting) }
         showStatus(if (lighting == LightingMode.OFF) "Lighting off" else "${lighting.title} · applied when you shoot")
+    }
+
+    fun setBeautyStrength(value: Int) {
+        _uiState.update { it.copy(beautyStrength = value) }
+        viewModelScope.launch { preferences.setBeautyStrength(value) }
     }
 
     fun switchCameraFacing() {
@@ -822,6 +828,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         processingProfile = state.processingProfile,
         lighting = state.lighting,
         scene = state.activeScene,
+        beauty = state.beautyStrength,
         manualExposure = state.proMode && state.pro.manualExposure &&
             state.proCapabilities.manualExposure,
         palette = state.palette,

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.model.LightingMode
 import android.view.TextureView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -499,6 +500,31 @@ fun CameraScreen(
                             onValueChange = { viewModel.setExposureCompensation(it.roundToInt()) },
                             valueRange = uiState.exposureRangeMin.toFloat()..uiState.exposureRangeMax.toFloat(),
                             origin = 0f,
+                        )
+                    }
+                }
+
+            // Beauty strength, while that mode is chosen and no panel is in the way
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = uiState.lighting == LightingMode.BEAUTY && uiState.activePanel == ActivePanel.NONE,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp).turnsWithRoom(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .liquidGlass(shape = RoundedCornerShape(22.dp))
+                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                            .widthIn(max = 220.dp)
+                            .testTag("beauty_strength"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("${uiState.beautyStrength}", style = MaterialTheme.typography.labelMedium, color = LumaGoldBright)
+                        IosSlider(
+                            value = uiState.beautyStrength.toFloat(),
+                            onValueChange = { viewModel.setBeautyStrength(it.roundToInt()) },
+                            valueRange = 0f..100f,
                         )
                     }
                 }

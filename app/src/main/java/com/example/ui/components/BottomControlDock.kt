@@ -254,8 +254,7 @@ fun BottomControlDock(
                     modifier = Modifier
                         .onPlaced { spots[mode] = it.positionInParent().x to it.size.width.toFloat() }
                         .turnsWithRoom()
-                        .minimumInteractiveComponentSize()
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .clickable(
                             role = Role.Tab,
@@ -263,13 +262,13 @@ fun BottomControlDock(
                             indication = ripple(color = LumaGoldBright),
                             interactionSource = null,
                         )
-                        .padding(horizontal = 9.dp, vertical = 8.dp)
+                        .padding(horizontal = 5.dp, vertical = 8.dp)
                         .testTag("mode_${mode.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = mode.label,
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         ),
                         color = if (isSelected) LumaGoldBright else SilverText,
@@ -279,18 +278,17 @@ fun BottomControlDock(
             Box(
                 modifier = Modifier
                     .turnsWithRoom()
-                    .minimumInteractiveComponentSize()
-                    .heightIn(min = 38.dp)
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(Color.Transparent)
                     .clickable(role = Role.Button, onClick = onOpenPro)
-                    .padding(horizontal = 9.dp, vertical = 8.dp)
+                    .padding(horizontal = 5.dp, vertical = 8.dp)
                     .testTag("mode_pro"),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = "PRO",
-                    style = MaterialTheme.typography.labelMedium.copy(
+                    style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Medium,
                     ),
                     color = SilverText,

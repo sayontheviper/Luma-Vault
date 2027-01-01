@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.camera.SkinSmoothing
 import com.example.camera.Scene
 import com.example.camera.SceneRules
 import com.example.camera.MixColor
@@ -231,5 +232,26 @@ class EditTest {
         assertEquals(Scene.FOOD, SceneRules.classify(listOf("Pizza" to 0.8f), 120f))
         assertEquals(Scene.LANDSCAPE, SceneRules.classify(listOf("Mountain" to 0.8f), 120f))
         assertEquals(null, SceneRules.classify(listOf("Pizza" to 0.3f, "Toy" to 0.9f), 120f))
+    }
+
+    @Test
+    fun `skin smoothing evens blemishes but keeps edges and other colours`() {
+        val size = 40
+        // Left half mid grey with fine speckle, right half much brighter
+        val luma = FloatArray(size * size) {
+            val x = it % size
+            if (x < 20) 100f + (if ((x + it / size) % 2 == 0) 4f else -4f) else 200f
+        }
+        val plane = SkinSmoothing.plane(luma, size, size, 3, 14f)
+        fun even(x: Int, y: Int) = (y * size + x).let { plane.a[it] * luma[it] + plane.b[it] }
+        assertEquals(100f, even(8, 20), 1.5f)
+        assertTrue(even(19, 20) < 120f)
+        assertTrue(even(20, 20) > 180f)
+        val skin = 0xFFC08870.toInt()
+        val cb = SkinSmoothing.blueness(skin)
+        val cr = SkinSmoothing.redness(skin)
+        assertEquals(1f, SkinSmoothing.skinWeight(skin, cb, cr), 0.001f)
+        assertEquals(0f, SkinSmoothing.skinWeight(0xFF2060C0.toInt(), cb, cr), 0.001f)
+        assertEquals(skin, SkinSmoothing.shift(skin, 0f))
     }
 }
