@@ -132,6 +132,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     watermark = prefs.watermark,
                     saveHeic = prefs.saveHeic,
                     aiScene = prefs.aiScene,
+                    hdr = prefs.hdr,
                     beautyStrength = prefs.beautyStrength,
                     enableShutterHaptics = prefs.enableShutterHaptics,
                     soundsEnabled = prefs.soundsEnabled,
@@ -400,6 +401,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         feedback.play(toggleCue(enabled))
         _uiState.update { it.copy(showHorizonLevel = enabled) }
         viewModelScope.launch { preferences.setShowHorizonLevel(enabled) }
+    }
+
+    fun toggleHdr() {
+        val enabled = !_uiState.value.hdr
+        feedback.play(Cue.SELECT)
+        _uiState.update { it.copy(hdr = enabled) }
+        showStatus(if (enabled) "HDR on · hold still while shooting" else "HDR off")
+        viewModelScope.launch { preferences.setHdr(enabled) }
     }
 
     fun setAiScene(enabled: Boolean) {
@@ -790,17 +799,22 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 val flashMayFire = !state.isFrontCamera &&
                     (state.flashMode == FlashModeOption.ON || state.flashMode == FlashModeOption.AUTO)
                 val extraDetail = state.resolutionMode == ResolutionMode.MP_25 && state.burstDetail
+                // HDR takes its own three frames, so it replaces the other bursts. Like them it
+                // can't repeat a flash or a long exposure
+                val hdr = state.hdr && !state.proMode && !flashMayFire && exposure == null
                 // A cropped picture (35mm and beyond) is cleaned up from several frames
                 val burst = (extraDetail || state.digitalZoom >= MERGE_FROM_ZOOM || state.activeScene == Scene.NIGHT) &&
                     !flashMayFire && exposure == null
-                if (burst) showStatus("Hold still…")
-                val files = if (burst) {
+                if (burst || hdr) showStatus("Hold still…")
+                val files = if (hdr) {
+                    cameraEngine.captureBracket()
+                } else if (burst) {
                     cameraEngine.captureBurst(if (state.economyMode) ECONOMY_BURST_FRAMES else BURST_FRAMES)
                 } else {
                     listOf(cameraEngine.captureTempPhoto())
                 }
                 // From here the photo is saved even if the app is closed
-                ProcessingQueue.submit(appContext, request(state, files), started)
+                ProcessingQueue.submit(appContext, request(state, files).let { if (hdr) it.copy(hdr = true, mergeToDouble = false) else it }, started)
                 handedOver = true
                 countFilter(state.selectedFilter)
                 _uiState.update { it.copy(isCapturing = false, exposingSeconds = null) }

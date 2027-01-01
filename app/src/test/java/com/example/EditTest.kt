@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.camera.HdrMerge
+import com.example.camera.SuperRes
 import com.example.camera.SkinSmoothing
 import com.example.camera.Scene
 import com.example.camera.SceneRules
@@ -253,5 +255,28 @@ class EditTest {
         assertEquals(1f, SkinSmoothing.skinWeight(skin, cb, cr), 0.001f)
         assertEquals(0f, SkinSmoothing.skinWeight(0xFF2060C0.toInt(), cb, cr), 0.001f)
         assertEquals(skin, SkinSmoothing.shift(skin, 0f))
+    }
+
+    private class Halves(val dark: Int, val light: Int) : SuperRes.Frame {
+        override val width = 256
+        override val height = 256
+        override fun read(dst: IntArray, top: Int, rows: Int) {
+            for (i in 0 until width * rows) {
+                val v = if (i % width < width / 2) dark else light
+                dst[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+            }
+        }
+    }
+
+    @Test
+    fun `hdr lifts shadows and recovers highlights`() {
+        val out = IntArray(256 * 256)
+        val merged = HdrMerge.merge(Halves(30, 255), listOf(Halves(8, 190), Halves(90, 255))) { pixels, top, rows ->
+            pixels.copyInto(out, top * 256, 0, rows * 256)
+        }
+        assertTrue(merged)
+        assertTrue((out[128 * 256 + 40] and 255) in 55..90)
+        assertTrue((out[128 * 256 + 215] and 255) in 205..235)
+        assertFalse(HdrMerge.merge(Halves(30, 255), listOf(Halves(30, 255))) { _, _, _ -> })
     }
 }

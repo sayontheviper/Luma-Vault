@@ -77,6 +77,8 @@ class PhotoProcessor(private val context: Context) {
         val processingProfile: PhotoProcessingProfile,
         val lighting: LightingMode,
         val manualExposure: Boolean = false,
+        /** The burst frames are darker and brighter exposures, to be blended for HDR. */
+        val hdr: Boolean = false,
         /** Skin smoothing for Beauty mode, 0 to 100. */
         val beauty: Int = 0,
         /** The detected scene to tune for, or null for none. */
@@ -192,7 +194,9 @@ class PhotoProcessor(private val context: Context) {
             // Several frames are merged straight into the 2x size; one frame is enlarged later
             var merged = false
             var cleaned = false
-            if (extra != null) {
+            if (request.hdr) {
+                if (extra == null || !mergeHdr(working, extra.get())) note = "HDR not available for this shot"
+            } else if (extra != null) {
                 val result = mergeBurst(working, extra.get(), request.mergeToDouble)
                 if (result != null) {
                     working.recycle()
@@ -442,6 +446,17 @@ class PhotoProcessor(private val context: Context) {
             frames.clear()
         }
         return frames
+    }
+
+    /** Blends the other exposures into [reference] where it lies. */
+    private fun mergeHdr(reference: Bitmap, extra: List<Bitmap>): Boolean = try {
+        HdrMerge.merge(BitmapFrame(reference), extra.map { BitmapFrame(it) }) { rows, top, count ->
+            synchronized(reference) { reference.setPixels(rows, 0, reference.width, 0, top, reference.width, count) }
+        }
+    } catch (_: OutOfMemoryError) {
+        false
+    } finally {
+        extra.forEach { it.recycle() }
     }
 
     /** The reference and the other burst frames merged, or null. */

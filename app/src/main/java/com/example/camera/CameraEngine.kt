@@ -1,5 +1,6 @@
 package com.example.camera
 
+import kotlin.math.roundToInt
 import kotlin.math.abs
 import android.hardware.camera2.params.RggbChannelVector
 import android.hardware.camera2.params.ColorSpaceTransform
@@ -609,6 +610,45 @@ class CameraEngine(private val context: Context) {
         files
     }
 
+    /**
+     * A normally exposed frame, then a darker and a brighter one for HDR. Only the first comes back
+     * if the lens can't change its exposure.
+     */
+    suspend fun captureBracket(): List<File> = cameraMutex.withLock {
+        val rotation = photoRotation()
+        val camera = activeCamera ?: throw IllegalStateException("Camera is not ready yet")
+        val exposure = camera.cameraInfo.exposureState
+        val range = exposure.exposureCompensationRange
+        val step = exposure.exposureCompensationStep.toFloat()
+        val others = if (exposure.isExposureCompensationSupported && step > 0f) {
+            HDR_STOPS.map { (exposureIndex + (it / step).roundToInt()).coerceIn(range.lower, range.upper) }
+                .filter { it != exposureIndex }
+        } else {
+            emptyList()
+        }
+        val files = mutableListOf(captureWithCameraX(rotation))
+        try {
+            for (index in others) {
+                // Returns once the camera has settled on the new exposure
+                withTimeoutOrNull(1500) { expose(camera, index) }
+                files += captureWithCameraX(rotation)
+            }
+        } catch (e: CancellationException) {
+            files.forEach { it.delete() }
+            throw e
+        } catch (e: Exception) {
+            Log.w("CameraEngine", "HDR frame failed", e)
+        } finally {
+            camera.cameraControl.setExposureCompensationIndex(exposureIndex)
+        }
+        files
+    }
+
+    private suspend fun expose(camera: Camera, index: Int): Unit = suspendCancellableCoroutine { cont ->
+        val done = camera.cameraControl.setExposureCompensationIndex(index)
+        done.addListener({ cont.resume(Unit) }, ContextCompat.getMainExecutor(context))
+    }
+
     private suspend fun captureWithCameraX(rotation: Int): File {
         val capture = imageCaptureUseCase
             ?: throw IllegalStateException("Camera is not ready yet")
@@ -654,6 +694,9 @@ class CameraEngine(private val context: Context) {
         captureExecutor.shutdown()
     }
 }
+
+/** How far below and above the metered exposure the HDR frames are taken. */
+private val HDR_STOPS = listOf(-2f, 1.5f)
 
 /** The colour temperature a camera's white balance preset is meant for. */
 fun presetKelvin(mode: Int): Int? = when (mode) {

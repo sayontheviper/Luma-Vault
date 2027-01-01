@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.material.icons.outlined.HdrOn
+import androidx.compose.material.icons.outlined.HdrOff
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.foundation.background
@@ -72,6 +74,7 @@ fun TopControlBar(
     onOpenFavorites: () -> Unit,
     onToggleMirror: () -> Unit,
     onOpenSettings: () -> Unit,
+    onToggleHdr: () -> Unit,
     onSetAiScene: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -127,6 +130,15 @@ fun TopControlBar(
                     modifier = Modifier.size(21.dp).turnsWithPhone(),
                 )
             }
+
+            GlassQuickLabelPill(
+                label = "HDR",
+                icon = if (uiState.hdr) Icons.Outlined.HdrOn else Icons.Outlined.HdrOff,
+                active = uiState.hdr,
+                testTag = "hdr_button",
+                contentDesc = "HDR ${if (uiState.hdr) "on" else "off"}",
+                onClick = onToggleHdr,
+            )
 
             // Aspect Ratio Pill (opens Framing & Composition Guide Drawer)
             GlassQuickLabelPill(

@@ -40,6 +40,7 @@ data class StoredCameraPrefs(
     val watermark: WatermarkConfig = WatermarkConfig(),
     val saveHeic: Boolean = false,
     val aiScene: Boolean = true,
+    val hdr: Boolean = false,
     val beautyStrength: Int = 50,
     val enableShutterHaptics: Boolean = true,
     val soundsEnabled: Boolean = true,
@@ -77,6 +78,7 @@ class CameraPreferences(private val context: Context) {
         val WM_LOGO = booleanPreferencesKey("watermark_logo")
         val HEIC = booleanPreferencesKey("save_heic")
         val AI_SCENE = booleanPreferencesKey("ai_scene")
+        val HDR = booleanPreferencesKey("hdr")
         val BEAUTY = intPreferencesKey("beauty_strength")
         val HAPTICS = booleanPreferencesKey("enable_shutter_haptics")
         val SOUNDS = booleanPreferencesKey("enable_sounds")
@@ -128,6 +130,7 @@ class CameraPreferences(private val context: Context) {
             ),
             saveHeic = prefs[Keys.HEIC] ?: false,
             aiScene = prefs[Keys.AI_SCENE] ?: true,
+            hdr = prefs[Keys.HDR] ?: false,
             beautyStrength = prefs[Keys.BEAUTY] ?: 50,
             enableShutterHaptics = prefs[Keys.HAPTICS] ?: true,
             soundsEnabled = prefs[Keys.SOUNDS] ?: true,
@@ -196,6 +199,10 @@ class CameraPreferences(private val context: Context) {
 
     suspend fun setBeautyStrength(value: Int) {
         context.lumaDataStore.edit { it[Keys.BEAUTY] = value }
+    }
+
+    suspend fun setHdr(enabled: Boolean) {
+        context.lumaDataStore.edit { it[Keys.HDR] = enabled }
     }
 
     suspend fun setAiScene(enabled: Boolean) {

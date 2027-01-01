@@ -413,6 +413,7 @@ fun CameraScreen(
                 onToggleMirror = viewModel::toggleMirrorFrontPhotos,
                 onOpenSettings = { viewModel.togglePanel(ActivePanel.SETTINGS) },
                 onSetAiScene = viewModel::setAiScene,
+                onToggleHdr = viewModel::toggleHdr,
             )
 
             // Center flexible space (shows exposure trim chip if user tapped to focus)

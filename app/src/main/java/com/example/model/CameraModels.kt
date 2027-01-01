@@ -168,6 +168,7 @@ data class CameraUiState(
     val lighting: LightingMode = LightingMode.OFF,
     /** How much Beauty mode smooths the skin, 0 to 100. */
     val beautyStrength: Int = 50,
+    val hdr: Boolean = false,
     /** The AI Scene switch, and the scene last made out in the viewfinder. */
     val aiScene: Boolean = true,
     val scene: Scene? = null,

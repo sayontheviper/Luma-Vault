@@ -21,6 +21,7 @@ In the app, open Settings and tap **Check for updates**. Updates install over th
 - Focal length shown in 35mm terms, with 28mm and 35mm stops on the main lens
 - Default resolution, or 2× upscaled for larger pictures
 - Burst Detail (2×), which merges several frames for finer detail
+- HDR, which aligns and blends three exposures for shadow and highlight detail
 - Aspect ratios: 4:3, 3:2, 4:5, 1:1, 16:9, 21:9 and full screen
 - Photo, Natural Light, Studio Light, Contour Light and Beauty modes
 - Beauty mode smooths skin while leaving eyes, brows, lips and hair as shot, with a strength slider
