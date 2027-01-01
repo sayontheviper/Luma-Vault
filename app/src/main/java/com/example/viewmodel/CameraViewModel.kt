@@ -711,8 +711,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             release = found
             _uiState.update { it.copy(updateNotes = found.notes) }
             val mb = found.sizeBytes / 1_000_000
-            setUpdate("Build ${found.build} is available · $mb MB", UpdateAction.DOWNLOAD)
-            _uiState.update { it.copy(offeredBuild = found.build, offeredMegabytes = mb) }
+            setUpdate("Version ${found.version} is available · $mb MB", UpdateAction.DOWNLOAD)
+            _uiState.update { it.copy(offeredBuild = found.build, offeredVersion = found.version, offeredMegabytes = mb) }
         }
     }
 
@@ -740,7 +740,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                             setUpdate("You have the latest version")
                         } else {
                             val mb = found.sizeBytes / 1_000_000
-                            setUpdate("Build ${found.build} is available · $mb MB", UpdateAction.DOWNLOAD)
+                            setUpdate("Version ${found.version} is available · $mb MB", UpdateAction.DOWNLOAD)
                         }
                     }
                     UpdateAction.DOWNLOAD -> {

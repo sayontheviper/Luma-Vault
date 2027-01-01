@@ -200,6 +200,7 @@ data class CameraUiState(
     val update: UpdateState = UpdateState(),
     /** A newer build found on its own, to be offered in a popup. */
     val offeredBuild: Int? = null,
+    val offeredVersion: String = "",
     val offeredMegabytes: Long = 0,
     val exposureCompensationIndex: Int = 0,
     val exposureRangeMin: Int = -6,

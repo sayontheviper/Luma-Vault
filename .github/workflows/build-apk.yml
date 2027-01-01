@@ -65,5 +65,5 @@ jobs:
           fi
           gh release create "build-${{ github.run_number }}" luma-vault.apk \
             --target "$GITHUB_SHA" --latest \
-            --title "Luma Vault $APP_VERSION (build ${{ github.run_number }})" \
+            --title "Luma Vault $APP_VERSION" \
             --notes-file RELEASE_NOTES.md

@@ -25,7 +25,7 @@ import com.example.ui.theme.SilverText
 /** Offers a newer build, then shows its download. */
 @Composable
 fun UpdateDialog(
-    build: Int,
+    version: String,
     megabytes: Long,
     notes: List<String>,
     state: UpdateState,
@@ -38,7 +38,7 @@ fun UpdateDialog(
         title = { Text("Update available") },
         text = {
             Column {
-                Text("Build $build of Luma Vault is ready · $megabytes MB", color = SilverText)
+                Text("Luma Vault $version is ready · $megabytes MB", color = SilverText)
                 if (notes.isNotEmpty()) {
                     Text("What's new", modifier = Modifier.padding(top = 10.dp))
                     Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {

@@ -114,9 +114,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.checkForUpdateQuietly() }
-                uiState.offeredBuild?.let { build ->
+                if (uiState.offeredBuild != null) {
                     UpdateDialog(
-                        build = build,
+                        version = uiState.offeredVersion,
                         megabytes = uiState.offeredMegabytes,
                         notes = uiState.updateNotes,
                         state = uiState.update,

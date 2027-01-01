@@ -23,6 +23,7 @@ data class AppRelease(
     val sizeBytes: Long,
     /** The new features, from the release's description. */
     val notes: List<String> = emptyList(),
+    val version: String = "",
 )
 
 /** Fetches newer builds from the project's GitHub releases and hands them to Android to install. */
@@ -51,7 +52,9 @@ class AppUpdater(private val context: Context) {
                 ?: throw IOException("The release has no APK yet")
             val notes = release.optString("body").lines().map { it.trim() }
                 .filter { it.startsWith("- ") }.map { it.removePrefix("- ") }
-            AppRelease(build, apk.getString("browser_download_url"), apk.getLong("size"), notes)
+            // The release is titled "Luma Vault 1.1.01"; the tag's build number stays out of sight
+            val version = Regex("""\d+\.\d+\.\d+""").find(release.optString("name"))?.value.orEmpty()
+            AppRelease(build, apk.getString("browser_download_url"), apk.getLong("size"), notes, version)
         } finally {
             connection.disconnect()
         }
