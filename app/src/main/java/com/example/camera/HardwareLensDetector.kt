@@ -134,8 +134,9 @@ object HardwareLensDetector {
                 result.add(mainLens)
             }
 
-            // If logical camera exposes ultra-wide zoom < 0.85 via zoomRatio, add the real hardware stop
-            if (!isFront && isLogical && zoomRange != null && zoomRange.lower <= 0.75f) {
+            // A zoom range reaching below 1x means there is a wider lens behind this camera. Some
+            // phones, vivo among them, offer that without calling it a multi-camera
+            if (!isFront && zoomRange != null && zoomRange.lower <= 0.75f) {
                 val uwRatio = formatZoomStop(zoomRange.lower.coerceAtLeast(0.5f))
                 val uwLabel = "${formatRatio(uwRatio)}×"
                 val uwKey = "false_$uwLabel"

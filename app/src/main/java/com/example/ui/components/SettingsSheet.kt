@@ -34,6 +34,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.camera.CameraReport
 import com.example.camera.HeifEncoder
 import com.example.model.CameraUiState
 import com.example.model.GridOverlayStyle
@@ -429,6 +437,18 @@ fun SettingsSheet(
                             )
                         }
                     }
+                }
+                val context = LocalContext.current
+                val clipboard = LocalClipboardManager.current
+                var copied by remember { mutableStateOf(false) }
+                OutlinedButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(CameraReport.build(context)))
+                        copied = true
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_camera_report"),
+                ) {
+                    Text(if (copied) "Camera report copied" else "Copy camera report (for a missing lens)", color = IvoryWhite)
                 }
             }
             Text(
