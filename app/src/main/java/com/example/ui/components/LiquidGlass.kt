@@ -79,6 +79,7 @@ fun Modifier.liquidGlass(
             brush = Brush.verticalGradient(listOf(fillTop, fillBottom)),
             shape = shape,
         )
+        .drawBehind { glassSheen(0.08f) }
         .border(
             width = if (active) 1.2.dp else 0.85.dp,
             brush = borderBrush,
@@ -105,6 +106,7 @@ fun Modifier.liquidGlassSheet(
             ),
             shape = shape,
         )
+        .drawBehind { glassSheen(0.05f) }
         .border(
             width = 1.dp,
             brush = Brush.verticalGradient(
