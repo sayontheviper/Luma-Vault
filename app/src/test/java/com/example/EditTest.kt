@@ -269,6 +269,26 @@ class EditTest {
     }
 
     @Test
+    fun `hdr never paints a frame that does not match over a black sky`() {
+        // One half black, one half lit; the brighter frame has its lit things where the black is
+        val reference = Halves(3, 150)
+        val wrong = object : SuperRes.Frame {
+            override val width = 256
+            override val height = 256
+            override fun read(dst: IntArray, top: Int, rows: Int) {
+                Halves(220, 60).read(dst, top, rows)
+            }
+        }
+        val out = IntArray(256 * 256)
+        reference.read(out, 0, 256)
+        val before = out.copyOf()
+        HdrMerge.merge(reference, listOf(wrong)) { pixels, top, rows ->
+            pixels.copyInto(out, top * 256, 0, rows * 256)
+        }
+        assertTrue(before.contentEquals(out))
+    }
+
+    @Test
     fun `hdr lifts shadows and recovers highlights`() {
         val out = IntArray(256 * 256)
         val merged = HdrMerge.merge(Halves(30, 255), listOf(Halves(8, 190), Halves(90, 255))) { pixels, top, rows ->

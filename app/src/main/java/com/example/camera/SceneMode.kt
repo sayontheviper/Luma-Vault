@@ -33,7 +33,7 @@ enum class Scene(val label: String, val values: EditValues, internal val labels:
         setOf("sky", "mountain", "beach", "sunset", "river", "lake", "canyon", "forest", "iceberg", "waterfall"),
     ),
     // Judged by brightness rather than by what is in it, and shot as a merged burst
-    NIGHT("Night", EditValues(shadows = 30, highlights = -20, blacks = -8, texture = -8), emptySet()),
+    NIGHT("Night", EditValues(shadows = 8, highlights = -10, blacks = -12, contrast = 10, vibrance = 8, sharpening = 20), emptySet()),
 }
 
 object SceneRules {

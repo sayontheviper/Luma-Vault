@@ -18,6 +18,10 @@ object HdrMerge {
     private const val HIGHLIGHT_SHARE = 0.6f
     /** Frames whose average is closer to the reference than this add nothing. */
     private const val SAME = 8f
+    /** How far a pixel may be from what was expected before it counts as not matching. */
+    private const val APART = 48
+    /** A frame that fails to match in this share of the lit picture is left out altogether. */
+    private const val MAX_APART = 0.2f
 
     private class Other(
         val frame: SuperRes.Frame,
@@ -83,6 +87,36 @@ object HdrMerge {
         return t * t * (3f - 2f * t)
     }
 
+    /** Whether [frame], moved by [motion], shows the same things as [reference] where either is lit. */
+    private fun linedUp(
+        reference: SuperRes.Frame,
+        frame: SuperRes.Frame,
+        levels: IntArray,
+        motion: SuperRes.Motion,
+    ): Boolean {
+        val width = reference.width
+        val height = reference.height
+        val own = IntArray(width)
+        val other = IntArray(width)
+        var lit = 0
+        var apart = 0
+        for (y in 0 until height step max(1, height / 96)) {
+            reference.read(own, y, 1)
+            for (x in 0 until width step max(1, width / 96)) {
+                val ox = (x + motion.x(x.toFloat(), y.toFloat()) + 0.5f).toInt()
+                val oy = (y + motion.y(x.toFloat(), y.toFloat()) + 0.5f).toInt()
+                if (ox !in 0 until width || oy !in 0 until height) continue
+                frame.read(other, oy, 1)
+                val luma = ImageEnhance.luma(own[x])
+                val expected = levels[ImageEnhance.luma(other[ox])]
+                if (max(luma, expected) < 24) continue
+                lit++
+                if (abs(expected - luma) > APART) apart++
+            }
+        }
+        return apart <= lit * MAX_APART
+    }
+
     /**
      * Blends [others] into [reference] and hands the result to [write] a strip at a time; [write]
      * may overwrite the reference, as each strip is read before it is written. False, with nothing
@@ -102,6 +136,8 @@ object HdrMerge {
             if (abs(difference) < SAME) return@mapNotNull null
             val levels = match(counts, base)
             val motion = SuperRes.align(reference, Matched(frame, levels))
+            // A night sky gives nothing to line up on, and a badly placed frame must not be used
+            if (!linedUp(reference, frame, levels, motion)) return@mapNotNull null
             val reach = motion.dy.maxOf { abs(it) }.toInt() + 2
             Other(frame, levels, difference > 0, motion, reach)
         }
@@ -162,7 +198,8 @@ object HdrMerge {
                         }
                         val luma = ImageEnhance.luma(c).toFloat()
                         val light = smooth(plane.a) * luma + smooth(plane.b)
-                        val shadow = (1f - ramp(40f, 110f, light)) * SHADOW_SHARE
+                        // Lifting true black only turns a night sky grey
+                        val shadow = ramp(6f, 32f, light) * (1f - ramp(40f, 110f, light)) * SHADOW_SHARE
                         val bright = ramp(150f, 225f, light) * HIGHLIGHT_SHARE
                         if (shadow <= 0f && bright <= 0f) continue
 
@@ -176,14 +213,17 @@ object HdrMerge {
                             val other = used[n]
                             var weight = if (other.brighter) shadow else bright
                             if (weight <= 0f) continue
-                            read(rowsOf[n], width, counts[n], x + moveX[n][x], y + moveY[n][x] - tops[n], sample)
-                            // Where the reference is clipped or black it can't tell movement apart
-                            if (luma in 12f..243f) {
-                                val expected = other.toReference[
-                                    (0.21f * sample[0] + 0.72f * sample[1] + 0.07f * sample[2]).toInt().coerceIn(0, 255),
-                                ]
-                                weight *= (1f - (abs(expected - luma) - 24f) / 32f).coerceIn(0f, 1f)
-                            }
+                            val fromX = x + moveX[n][x]
+                            val fromY = y + moveY[n][x]
+                            // Beyond its edge a frame has nothing: repeating the edge draws streaks
+                            if (fromX < 0f || fromX > width - 1f || fromY < 0f || fromY > height - 1f) continue
+                            read(rowsOf[n], width, counts[n], fromX, fromY - tops[n], sample)
+                            // Black and clipped places are checked too, or something bright that
+                            // moved would be painted over a dark sky
+                            val expected = other.toReference[
+                                (0.21f * sample[0] + 0.72f * sample[1] + 0.07f * sample[2]).toInt().coerceIn(0, 255),
+                            ]
+                            weight *= (1f - (abs(expected - luma) - 24f) / 32f).coerceIn(0f, 1f)
                             r += (sample[0] - ownR) * weight
                             g += (sample[1] - ownG) * weight
                             b += (sample[2] - ownB) * weight

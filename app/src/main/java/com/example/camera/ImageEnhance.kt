@@ -42,7 +42,8 @@ object ImageEnhance {
         val black = percentile(0.005f).coerceAtMost(18)
         val white = percentile(0.995f).coerceAtLeast(232)
         val median = ((percentile(0.5f) - black).toFloat() / (white - black)).coerceIn(0.02f, 1f)
-        val gamma = if (median < 0.36f) sqrt(median / 0.36f).coerceAtLeast(0.85f) else 1f
+        // A night picture is meant to be dark; brightening it only makes it flat
+        val gamma = if (percentile(0.5f) >= SceneRules.DARK && median < 0.36f) sqrt(median / 0.36f).coerceAtLeast(0.85f) else 1f
         return IntArray(256) {
             val v = ((it - black).toFloat() / (white - black)).coerceIn(0f, 1f)
             (v.pow(gamma) * 255f + 0.5f).toInt()
