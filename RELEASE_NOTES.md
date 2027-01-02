@@ -1,7 +1,6 @@
 What's new (the app shows the lines starting with "- " in its update message; rewrite them for each release):
 
-- Fixed grey patches and streaks in night shots taken with HDR
-- Night photos keep deeper blacks and more contrast, and look less dull
-- Updates are now named by version number, such as 1.1.01
+- Finds the ultra-wide lens on more phones that hide it
+- New in Settings: Copy camera report, to help track down a missing lens
 
 Update from inside the app: Settings, then Check for updates.
